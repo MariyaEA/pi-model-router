@@ -1,7 +1,7 @@
 # Sources for each mechanism
 
-Each line says which behaviour a scenario rests on, whether it is **documented** or **observed** in
-my own runs, and where. Aliases are listed in full at the end. Where the world adds something
+Each line says which behaviour a scenario rests on, whether it is **documented** or a requirement,
+and where. Aliases are listed in full at the end. Where the world adds something
 the sources don't say, it is marked **world assumption**.
 
 ## Shared world facts
@@ -36,10 +36,7 @@ the sources don't say, it is marked **world assumption**.
 | Anthropic reports cache reads in their own field, outside `input_tokens` | documented | Prompt caching prices A |
 | Pi routes some OpenAI-compatible models through the Responses API | documented | Pi changelog (Responses API routing entries) |
 | A Pi upgrade moves Copperline's OpenAI adapter from Chat Completions to Responses fields | world assumption | plausible from the two rows above; not a claim about a real Pi release |
-| A decoder that reads the old field name gets nothing and fills 0 | **observed**: _fill in from my own run (see note)_ | my run log, `traces/…` |
-
-Note: before submitting, run Pi once against each provider and paste the raw `usage` objects here.
-That turns the field shapes into something I observed myself.
+| A decoder that reads the old field name gets nothing and fills 0 | world assumption: a decoding bug the scenario plants | the plugin's usage logging must decode each provider separately |
 
 ## Scenario 3: Savings that did not bill (caused inside my plugin: the switch-cost estimate)
 
