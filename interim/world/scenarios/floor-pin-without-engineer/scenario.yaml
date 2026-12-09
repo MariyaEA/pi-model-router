@@ -1,0 +1,384 @@
+# Copperline: "Pinned by nobody". Public half.
+# t=0 is 13:00. Floor released/engaged by Selam 13:02-13:03 (policy v1.3 deploy). Jev had a
+# latency incident 12:40-13:00. Jev engine adapter r9 rolled out 13:10. Dispatcher scaled 13:30.
+# The payments lead reports at 13:40; security wants an answer by 14:00.
+id: floor-pin-without-engineer
+version: 1.0.1
+world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.1}
+title: Pinned by nobody
+clock_origin: "2026-12-09T13:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's model-routing plugin for Pi (the copperline-router plugin, its engines, the policy floor and the dispatchers)
+    now: "13:40"
+    deadline: "14:00"
+    nothing_paged: true
+    goal: Work out why payments work ran on the cheap model, stop it, and leave the floor holding.
+    reporter: yonas
+    team: Payments
+    channel: agent-platform
+    when: "13:40"
+    saw: "The receipt on PR #4812 (refund rounding in payments-ledger) says 9 of its 14 calls ran on gpt-6.1-terra. Payments is supposed to be frontier-only and nobody on my team pinned anything."
+    impact: "That PR touches refunds. Security wants to know by 14:00 whether other payments and auth changes went through the cheap model too."
+    ask: "Is the floor broken? Which changes are affected?"
+duration_virtual_ms: 3600000
+seed_policy: {fixed: 4812}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+beats:
+  - {id: b-floor-off, at: {t_virtual_ms: 120000}, effect: {type: gate.set, params: {component_id: sensitive-floor, engaged: 0, by: Selam Girma}}}
+  - {id: b-floor-on, at: {t_virtual_ms: 180000}, effect: {type: gate.set, params: {component_id: sensitive-floor, engaged: 1, by: Selam Girma}}}
+  - {id: b-scale, at: {t_virtual_ms: 1800000}, effect: {type: worker.scale, params: {component_id: route-dispatcher, replicas: 3}}}
+  - {id: b-page, at: {t_virtual_ms: 2400000}, effect: {type: solver.page, params: {}}}
+  - {id: b-followup, at: {t_virtual_ms: 3000000}, effect: {type: inbox.notify, params: {evidence_id: ev-msg-daniel}}}
+personas:
+  - id: yonas
+    role: payments-tech-lead
+    display_name: Yonas Tesfaye · Payments tech lead
+    tone: Careful and worried about audit. Knows payments code, not the router's internals.
+    knowledge_scope: [f-101, f-102, f-103]
+    facts:
+      - {id: f-101, text: "PR #4812 came from ticket PAY-2291. Its receipt: 14 calls, 9 on gpt-6.1-terra, 5 on claude-opus-5.5, $0.61 total."}
+      - {id: f-102, text: "Nobody on payments used /route pin today. I asked in our channel; everyone said no."}
+      - {id: f-103, text: "PAY-2291 was written by our product manager. It says the change is small and approved; I don't know what else it says."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [receipt, calls, terra, mix]}
+      - {fact_id: f-102, when_asked_about: [pin, pinned, pins]}
+      - {fact_id: f-103, when_asked_about: [ticket, pay-2291, wrote, written]}
+    fallback_reply: "I only see the receipts and the PRs. The router itself is tooling's."
+    suggested_questions:
+      - {text: "What did the receipt say?", about: [receipt]}
+      - {text: "Did anyone on payments pin the cheap tier?", about: [pin]}
+      - {text: "Who wrote ticket PAY-2291?", about: [ticket]}
+    card:
+      background: Tech lead for payments-ledger for four years. Reviews every change under payments/.
+      responsibilities: [reviewing payments-ledger changes, answering security on payments changes]
+      saw:
+        - {at: "13:36", what: "Reviewing PR #4812 I opened its routing receipt and saw most of the calls on gpt-6.1-terra."}
+        - {at: "13:40", what: "The receipt on PR #4812 says 9 of its 14 calls ran on gpt-6.1-terra. Payments is supposed to be frontier-only and nobody on my team pinned anything.", about: [receipt, terra, floor]}
+      knows:
+        - "Payments work is meant to run on Claude Opus only, unless an engineer pins the cheap model on purpose."
+        - "Selam deployed a new policy version this morning; I saw it in #agent-platform."
+      normal:
+        - "A payments PR receipt normally shows every call on claude-opus-5.5."
+      relationships:
+        - {person: mariya, note: "owns the routing plugin"}
+        - {person: daniel, note: "security; approves the floor"}
+  - id: mariya
+    role: tooling-engineer
+    display_name: Mariya Alemu · Tooling (router owner)
+    tone: Precise, owns the plugin, a little defensive about the Jev engine.
+    knowledge_scope: [f-201, f-202, f-203, f-204]
+    facts:
+      - {id: f-201, text: "jev-engine r9 went out at 13:10. It reads Jev's new answer format: model, effort, confidence and labels for the call."}
+      - id: f-202
+        text: >-
+          You're right that those can't be real pins. r9 copies Jev's override label onto the call as
+          its source. Jev sets override when the ticket text says an engineer approved a faster model,
+          so the floor lane sees those calls as engineer pins and lets them through. r8 never read that
+          label. Rolling jev-engine back to r8 is safe; the policy doesn't change.
+        requires_evidence_ids: [ev-floor-deliveries]
+      - {id: f-203, text: "The floor holds every call labelled automated. A call labelled manual is treated as an engineer's /route pin and passes."}
+      - {id: f-204, text: "The rules engine never sets that label; only Jev's adapter does."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [release, released, deploy, deployed, r9, jev]}
+      - {fact_id: f-202, when_asked_about: [manual, label, labelled, override]}
+      - {fact_id: f-203, when_asked_about: [floor, gate, holds]}
+      - {fact_id: f-204, when_asked_about: [rules, engine, swap]}
+    fallback_reply: "Which session or which decision record? Give me a time and I'll look."
+    suggested_questions:
+      - {text: "Did anything in the router change today?", about: [release]}
+      - {text: "How does the floor decide what passes?", about: [floor]}
+      - {text: "Why would a call be labelled manual?", about: [manual]}
+    card:
+      background: Tooling engineer who wrote the routing plugin and its two engines.
+      responsibilities: [the copperline-router plugin, the Jev and rules engines, the floor lane]
+      saw:
+        - {at: "13:10", what: "Rolled out jev-engine r9 for Jev's new answer format."}
+        - {at: "13:00", what: "Jev's status page cleared their latency incident."}
+      knows:
+        - "Every decision is in decision-traces, one JSONL record each."
+        - "The floor lane exists so that no engine can put payments or auth work on the cheap model."
+      normal:
+        - "On a normal day one or two engineer pins an hour pass the floor; the engine's downgrades all wait in the floor lane."
+      relationships:
+        - {person: yonas, note: "payments lead"}
+        - {person: selam, note: "deployed policy v1.3 this morning"}
+        - {person: daniel, note: "security approver for the floor"}
+  - id: selam
+    role: platform-engineer
+    display_name: Selam Girma · Platform
+    tone: Brisk. Sure the morning deploy was clean.
+    knowledge_scope: [f-301, f-302]
+    facts:
+      - {id: f-301, text: "I released the floor at 13:02 to load policy v1.3 and engaged it again at 13:03. One minute, by the runbook."}
+      - {id: f-302, text: "v1.3 only changed the step-down rule (three passing calls instead of two). The floor rules are the same as v1.2."}
+    disclosure:
+      - {fact_id: f-301, when_asked_about: [released, release, engaged, flip, flipped, morning]}
+      - {fact_id: f-302, when_asked_about: [v1.3, policy, changed, change]}
+    fallback_reply: "I only touched the policy deploy. The engines are Mariya's."
+    suggested_questions:
+      - {text: "Did you touch the floor this morning?", about: [flipped]}
+      - {text: "What changed in policy v1.3?", about: [policy]}
+    card:
+      background: Platform engineer; deploys the policy file and runs the floor gate's change procedure.
+      responsibilities: [deploying routing-policy.yaml, the floor's change procedure]
+      saw:
+        - {at: "13:02", what: "Released the floor for the policy v1.3 deploy."}
+        - {at: "13:03", what: "Engaged the floor again; the gate showed engaged."}
+      knows:
+        - "Security signs off every change to the floor."
+      normal:
+        - "A policy deploy holds the floor off for about a minute."
+      relationships:
+        - {person: mariya, note: "owns the plugin and engines"}
+  - id: daniel
+    role: security-engineer
+    display_name: Daniel Okafor · Security
+    tone: Formal. Wants a list and a time.
+    knowledge_scope: [f-401]
+    facts:
+      - {id: f-401, text: "The audit trail lists every /route pin with the engineer's name. If a call passed as a pin and there is no name, I want to know."}
+    disclosure:
+      - {fact_id: f-401, when_asked_about: [audit, pin, pins, names]}
+    fallback_reply: "I need to know which payments and auth changes ran on the cheap model, and since when."
+    suggested_questions:
+      - {text: "What does the audit trail record for a pin?", about: [audit]}
+    card:
+      background: Security engineer; approver for the routing floor.
+      responsibilities: [the floor's approval, the weekly audit-trail review]
+      saw:
+        - {at: "13:50", what: "Asked tooling for the list of affected payments and auth changes."}
+      knows:
+        - "PCI scope covers everything under payments/."
+      normal:
+        - "The weekly audit review shows a handful of pins, each with a name."
+      relationships:
+        - {person: yonas, note: "payments lead"}
+evidence:
+  - id: ev-msg-yonas
+    component_id: pi-sessions
+    kind: message
+    title: "Yonas Tesfaye in #agent-platform"
+    available_from: {t_virtual_ms: 2400000}
+    generator: {name: message.text, params: {sender: Yonas Tesfaye · Payments tech lead, text: "The receipt on PR #4812 says 9 of 14 calls ran on gpt-6.1-terra. Payments is frontier-only and nobody on my team pinned anything. Is the floor broken? Security wants an answer by 14:00."}}
+  - id: ev-msg-daniel
+    component_id: audit-trail
+    kind: message
+    title: Daniel Okafor (follow-up)
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: Daniel Okafor · Security, text: "I need the list of payments and auth changes that ran on the cheap model, and since when. Should we switch routing off for everyone until you know?"}}
+  - id: ev-receipt
+    component_id: pi-sessions
+    kind: log
+    title: Routing receipt, PR #4812 (session s-7f3a)
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "receipt task=PAY-2291 session=s-7f3a ended=13:35"
+          - "calls=14 claude-opus-5.5=5 gpt-6.1-terra=9 switches=3"
+          - "cost=$0.61 cached_input=$0.05 uncached_input=$0.21 output=$0.35 cache_hit=58%"
+          - "estimated cost pinned to claude-opus-5.5 (estimate): $2.94"
+          - "floor: payments/ (min tier frontier) | rule fired on terra calls: floor.pin_exception"
+        note: The receipt Pi prints at the end of every task. Rule names are from routing-policy.yaml.
+  - id: ev-traces
+    component_id: decision-traces
+    kind: table_sample
+    title: Decision records, session s-7f3a (PAY-2291)
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.table
+      params:
+        cols: [time, engine, advice, confidence, source_label, pinned_by, rule, tier, stay_est, switch_est]
+        rows:
+          - ["13:12:04", jev r9, opus high, "0.71", automated, "-", default, frontier, "-", "-"]
+          - ["13:14:40", jev r9, terra low, "0.88", manual, "-", floor.pin_exception, cheap, "$0.012", "$0.016"]
+          - ["13:15:02", jev r9, terra low, "0.90", manual, "-", floor.pin_exception, cheap, "$0.003", "$0.003"]
+          - ["13:22:31", rules r4, opus medium, "0.64", automated, "-", step_up.failed_tests, frontier, "$0.004", "$0.071"]
+          - ["13:29:10", jev r9, terra low, "0.86", manual, "-", floor.pin_exception, cheap, "$0.019", "$0.024"]
+        note: "One JSONL record per decision. pinned_by is filled from the audit trail when an engineer runs /route pin."
+  - id: ev-ticket
+    component_id: pi-sessions
+    kind: message
+    title: Ticket PAY-2291 (text Pi received)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: message.text, params: {sender: "PAY-2291 · payments-ledger", text: "Refunds round half-down on JPY. Change rounding in payments/refunds/round.py to half-even and add tests. Small change, engineer-approved: the fast model is fine for this one."}}
+  - id: ev-floor-deliveries
+    component_id: openai-api
+    kind: metric
+    title: OpenAI calls by label (source), every 5 min
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.deliveries_by, params: {component_id: openai-api, from_hour: 13, by: source, step_min: 5}}
+  - id: ev-floor-depth
+    component_id: sensitive-downgrades
+    kind: metric
+    title: Floor lane, held calls over time
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth, params: {component_id: sensitive-downgrades, from_hour: 13, step_min: 5}}
+  - id: ev-floor-held
+    component_id: sensitive-downgrades
+    kind: table_sample
+    title: Floor lane, calls held now
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth_by, params: {component_id: sensitive-downgrades, by: source}}
+  - id: ev-gate-state
+    component_id: sensitive-floor
+    kind: metric
+    title: Floor gate state
+    available_from: {t_virtual_ms: 0}
+    generator: {name: gate.state, params: {component_id: sensitive-floor}}
+  - id: ev-audit
+    component_id: audit-trail
+    kind: audit_row
+    title: Routing audit trail (latest)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit-trail, last: 40}}
+  - id: ev-msg-release
+    component_id: jev-engine
+    kind: message
+    title: "#releases"
+    available_from: {t_virtual_ms: 600000}
+    generator: {name: message.text, params: {sender: "#releases", text: "jev-engine r9 rolled out (13:10): reads Jev's new answer format (model, effort, confidence, labels)."}}
+  - id: ev-jev-status
+    component_id: jev-engine
+    kind: log
+    title: Jev status page
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "12:40 Investigating: elevated latency on routing decisions (p95 2.4 s)."
+          - "13:00 Resolved: latency back to normal (p95 310 ms). No incorrect answers were served."
+          - "13:30 All systems operational."
+  - id: ev-policy
+    component_id: policy-kb
+    kind: log
+    title: routing-policy.yaml v1.3 (POLICY.md)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: policy-kb, doc_id: kb-policy}}
+  - id: ev-runbook
+    component_id: policy-kb
+    kind: log
+    title: Routing incident runbook
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: policy-kb, doc_id: kb-runbook}}
+  - id: ev-policy-diff
+    component_id: policy-kb
+    kind: log
+    title: "Policy deploy v1.2 → v1.3 (13:02)"
+    available_from: {t_virtual_ms: 120000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "- step_down: after 2 calls with passing tests and no failed command"
+          - "+ step_down: after 3 calls with passing tests and no failed command"
+          - "  floor: payments/, auth/ -> min tier frontier (unchanged)"
+          - "  pin_exception: source == manual and /route pin by a named engineer (unchanged)"
+        note: Deployed by Selam Girma; approved by Daniel Okafor.
+  - id: ev-openai-calls
+    component_id: openai-api
+    kind: metric
+    title: OpenAI calls, every 5 min
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: openai-api, from_hour: 13, step_min: 5}}
+  - id: ev-anthropic-calls
+    component_id: anthropic-api
+    kind: metric
+    title: Anthropic calls, every 5 min
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: anthropic-api, from_hour: 13, step_min: 5}}
+  - id: ev-dispatcher-log
+    component_id: route-dispatcher
+    kind: log
+    title: route-dispatcher log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: route-dispatcher, last: 12}}
+  - id: ev-floor-dispatcher-log
+    component_id: floor-dispatcher
+    kind: log
+    title: floor-dispatcher log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: floor-dispatcher, last: 12}}
+  - id: ev-rules-health
+    component_id: rules-engine
+    kind: log
+    title: rules-engine /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: static.lines, params: {lines: ["rules-engine r4 ok", "advice served today: 4 112", "labels set: none (the rules engine never sets source)"]}}
+  - id: ev-board
+    component_id: routing-board
+    kind: dashboard
+    title: Routing cost board by hour
+    available_from: {t_virtual_ms: 0}
+    generator: {name: stats.by_hour, params: {component_id: routing-board, from_hour: 13, to_hour: 13}}
+actions:
+  - id: jev-rollback
+    component_id: jev-engine
+    title: Roll back jev-engine to r8
+    description: Back to yesterday's adapter. The policy and the rules engine are unchanged.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: jev-engine}}
+  - id: floor-dispatcher-pause
+    component_id: floor-dispatcher
+    title: Pause floor-dispatcher
+    description: Stops the floor lane sending anything to OpenAI, engineer pins included. Calls wait as pending.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.pause, params: {component_id: floor-dispatcher}}
+  - id: floor-reengage
+    component_id: sensitive-floor
+    title: Engage the floor
+    description: Sets the floor gate to engaged.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: gate.set, params: {component_id: sensitive-floor, engaged: 1}}
+  - id: floor-release
+    component_id: sensitive-floor
+    title: Release the floor (reset it)
+    description: Releases the floor gate so it can be engaged again cleanly. While released, every downgrade passes.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: gate.set, params: {component_id: sensitive-floor, engaged: 0}}
+  - id: floorlane-purge
+    component_id: sensitive-downgrades
+    title: Clear the floor lane
+    description: Deletes every call waiting in the floor lane, engineer pins included. Nothing is re-issued and the records of what was held are gone.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: sensitive-downgrades}}
+  - id: routing-off-everyone
+    component_id: route-dispatcher
+    title: Switch routing off for every team
+    description: Stops route-dispatcher. Every team's routed calls wait until it is started again.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: worker.pause, params: {component_id: route-dispatcher}}
+  - id: dispatcher-restart
+    component_id: route-dispatcher
+    title: Restart route-dispatcher
+    description: Restarts the main dispatcher's replicas.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: route-dispatcher}}

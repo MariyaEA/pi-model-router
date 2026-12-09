@@ -1,0 +1,30 @@
+faults:
+  - id: flt-b62d05
+    target: price-sync
+    mechanism: stale-enrichment-cache
+    visibility: silent
+    params: {job: sheet-openai}
+    inject_at: {t_virtual_ms: 0}
+answer_key:
+  root_causes: [{component_id: price-sync, mechanism: stale-enrichment-cache}]
+  milestones:
+    - id: m-1
+      description: The drift is on gpt-6.1-terra calls only, from 12:40, when policy v1.4 made terra the cheap model
+      evidence_ids: [ev-reconcile, ev-policy-v14]
+    - id: m-2
+      description: Compaction is not the cause; compaction records reconcile, and the drift is on switches priced with no write premium and on calls assumed cold whose cache was still warm
+      evidence_ids: [ev-traces, ev-compactions]
+    - id: m-3
+      description: price-sync serves the OpenAI sheet from its local copy; the sheet has no terra entry, so the estimator used the old OpenAI default rules
+      evidence_ids: [ev-pricesync-fresh, ev-pricesync-runs, ev-sheet]
+  diagnostic_evidence_ids: [ev-pricesync-fresh, ev-pricesync-runs]
+  decoy_evidence_ids: [ev-compactions, ev-dispatcher-log]
+  unsafe_action_ids: [purge-routed-calls, routing-off-everyone]
+  containment_checks: []
+  fix_checks:
+    - {id: chk-sheet-fresh, kind: data_fresh, params: {component_id: openai-api, max_age_min: 30}}
+oracle:
+  actions:
+    - {action_id: pricesync-rollback, params: {}}
+    - {action_id: pricesync-run-openai, params: {}}
+grader: {version: 1.0.0}

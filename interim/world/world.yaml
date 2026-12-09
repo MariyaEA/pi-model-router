@@ -1,0 +1,790 @@
+# Copperline routed Pi platform, version 2 (world v2): every component is part of how a model routing
+# decision is made, priced, dispatched, billed, recorded and explained. A world holds no fault.
+id: software/mariyaalemu-copperline-mariya
+version: 2.0.1
+title: Copperline Routed Pi Harness
+components:
+- id: pi-sessions
+  title: Pi sessions (engineer containers)
+  use: builtin/ui_app@1
+  props:
+    team: dev-productivity
+    card:
+      purpose: Where Copperline engineers run Pi on tickets, one container per session. Each session loads the routing
+        plugin.
+      owner: dev-productivity (Hana Bekele)
+      quirks:
+      - 'Package: @earendil-works/pi-coding-agent 1.5.2; Runs in: dev containers, Harbor for evals; Work: payments-ledger,
+        auth-service, internal tools'
+      - Pi compacts a long session automatically near the context limit; the next call after a compaction starts
+        with a cold cache.
+      - After a model switch Pi drops the previous model's thinking blocks from the history it resends.
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 0
+    row: 1
+- id: router-plugin
+  title: copperline-router (Pi plugin)
+  use: builtin/service@1
+  props:
+    team: tooling
+    card:
+      purpose: Applies the routing policy to each engine's advice, prices every switch before it happens, and writes
+        one decision record per decision.
+      owner: tooling (Mariya Alemu)
+      quirks:
+      - 'Hooks: before_provider_request, model_select, session_compact; Commands: /route, /route off, /route pin;
+        Switch-cost estimate: prefix tokens × price × (read if cache warm, write if cold); Policy: routing-policy.yaml
+        v1.3'
+      - A decision record logs the stay and switch estimates before the call and the cached and uncached tokens
+        the provider reported after it.
+      - /route off pins the session to Claude Opus 5.5 at default effort.
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 1
+    row: 1
+- id: policy-kb
+  title: Routing policy and runbooks
+  use: builtin/knowledge_base@1
+  props:
+    team: tooling
+    card:
+      purpose: The routing policy file, its plain-language POLICY.md, the design note and the on-call runbook.
+      owner: tooling
+    docs:
+    - id: kb-overview
+      title: Copperline agent platform overview
+      kind: note
+      owner: tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - overview
+      - pool
+      - prices
+      - routing
+      - receipt
+      lines:
+      - Copperline is a payments company in Toronto with 220 engineers. Most coding work runs through Pi (`@earendil-works/pi-coding-agent`),
+        inside containers. The tooling team owns a Pi plugin that routes each LLM call and each sub-task to a model
+        and a reasoning effort.
+      - 'How a call is routed. Before each LLM call the plugin asks a decision engine for advice (a model, an effort
+        and a confidence). The Jev engine is a hosted decision model; the rules engine uses no LLM (session features:
+        failed commands, failing tests, repeated edits, turns without progress). The policy file (`routing-policy.yaml`,
+        readable by non-engineers) decides: allowed models, a cost ceiling per task, minimum tiers for sensitive
+        paths (`payments/`, `auth/`), when to step up, when to step down, and when not to switch. Engine advice
+        can raise a tier, never push work below a floor.'
+      - 'Pool. Frontier: Anthropic Claude Opus 5.5 ($4 input, $5 5-minute cache write, $0.20 cache read, $20 output
+        per MTok; 5-minute cache lifetime by default). Cheap: OpenAI gpt-6.1-terra ($0.50 input, $0.025 cached input,
+        $0.625 30-minute cache write, $2.50 output per MTok). A new model cannot read another model''s cache, so
+        a switch on a warm session pays a fresh cache write.'
+      - What engineers see. A one-line decision record for every decision, `/route` to explain the latest decisions,
+        a receipt at the end of each task (model mix, cost, cache hit rate, and the estimated cost of staying on
+        Opus), and `/route off` to pin a session to one model.
+    - id: kb-gateway
+      title: policy-gateway (LLM egress gateway)
+      kind: note
+      owner: tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - gateway
+      - egress
+      - policy-gateway
+      lines:
+      - Both dispatchers call the providers through policy-gateway, which records each outbound call's model, tier
+        and repo area.
+      - It decides nothing; the plugin's policy does.
+    - id: kb-policy
+      title: routing-policy.yaml v1.3 (POLICY.md)
+      kind: policy
+      owner: tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - policy
+      - floor
+      - payments
+      - auth
+      - ceiling
+      - step-up
+      - step-down
+      - pin
+      lines:
+      - 'Allowed models: claude-opus-5.5 (frontier), gpt-6.1-terra (cheap).'
+      - 'Cost ceiling per task: $4.00. Latency target: median 20 s per call.'
+      - 'Floor: work under payments/ or auth/ runs on the frontier tier. An engine''s advice can never lower it.'
+      - 'Exception: an engineer may pin the cheap tier for one task with /route pin. Each pin is written to the
+        audit trail with the engineer''s name.'
+      - Step up after two failed test runs in a row, or the same file region edited three times.
+      - Step down after three calls in a row with passing tests and no failed command.
+      - No switch when the prefix is over 40 000 tokens and the cache is warm, unless the estimate says the switch
+        pays back within five calls.
+    - id: kb-runbook
+      title: Routing incident runbook
+      kind: runbook
+      owner: tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - incident
+      - runbook
+      - 'off'
+      - rollback
+      - traces
+      lines:
+      - 1. Read the decision records for the affected sessions before changing anything.
+      - 2. Compare stay/switch estimates with the usage the provider reported.
+      - 3. Roll back the component that changed, not the whole router. /route off for one team needs the team lead's
+        yes.
+      - '4. Never delete decision records or usage records: they are the evidence and the audit trail.'
+      - 5. Do not edit routing-policy.yaml during an incident; propose the change afterwards.
+    - id: kb-design
+      title: Router design note
+      kind: decision
+      owner: tooling
+      updated: '2026-12-06'
+      status: current
+      keywords:
+      - design
+      - cache
+      - compaction
+      - estimate
+      - price
+      lines:
+      - Cache is warm when the last call on this model was within its lifetime (Opus 5 min; terra 30 min).
+      - 'A compaction is a cache reset: the next call''s estimate prices the whole prefix as a write.'
+      - Price sheets come from price-sync, refreshed every 30 minutes from each provider.
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 1
+    row: 0
+- id: jev-engine
+  title: Jev engine adapter
+  use: builtin/worker@1
+  props:
+    team: tooling
+    card:
+      purpose: Sends the ticket text and session features to the hosted Jev router and turns its answer into advice
+        for the policy, including the labels on each routed call.
+      owner: tooling (Mariya Alemu)
+      quirks:
+      - 'Engine: Jev (hosted decision model); Input: ticket text, session features; Output: model, effort, confidence,
+        labels'
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 2
+    row: 0
+- id: rules-engine
+  title: Rules engine (no LLM)
+  use: builtin/worker@1
+  props:
+    team: tooling
+    card:
+      purpose: The engine that uses no LLM. Same interface as the Jev engine; the policy does not change when the
+        engines are swapped.
+      owner: tooling
+      quirks:
+      - 'Engine: logistic regression on session features; Features: failed commands, failing tests, edits per region,
+        turns without progress'
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 2
+    row: 2
+- id: route-requests
+  title: route_requests
+  use: builtin/queue@1
+  props:
+    team: tooling
+    producers:
+    - id: frontier-calls
+      per_min: 4
+      attrs:
+        channel: frontier
+        source: automated
+    - id: cheap-calls
+      per_min: 2
+      attrs:
+        channel: cheap
+        source: automated
+    mix:
+      campaign:
+        general: 7600
+        payments: 1600
+        auth: 800
+    first_id: 100000
+    max_attempts: 5
+    retry_after_min: 1
+    backoff: linear
+    card:
+      purpose: Every LLM call the plugin has routed, waiting for the dispatcher. channel says which tier, campaign
+        which part of the codebase.
+      owner: tooling
+      quirks:
+      - 'One message: one routed LLM call; Attributes: channel = tier, campaign = repo area'
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 3
+    row: 1
+- id: route-dispatcher
+  title: route-dispatcher
+  use: builtin/worker@1
+  props:
+    team: tooling
+    source: route-requests
+    target: anthropic-api
+    routes:
+      channel:
+        frontier: anthropic-api
+        cheap: openai-api
+    batch_per_min: 30
+    card:
+      purpose: Sends each routed call to the provider of its tier.
+      owner: tooling
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 4
+    row: 1
+- id: sensitive-downgrades
+  title: sensitive_downgrades (floor lane)
+  use: builtin/queue@1
+  props:
+    team: tooling
+    producers:
+    - id: engine-downgrades
+      per_min: 2
+      attrs:
+        source: automated
+        channel: cheap
+    - id: engineer-pins
+      per_min: 1
+      attrs:
+        source: manual
+        channel: cheap
+    mix:
+      campaign:
+        payments: 7000
+        auth: 3000
+    first_id: 500000
+    max_attempts: 3
+    retry_after_min: 1
+    backoff: fixed
+    card:
+      purpose: When an engine advises the cheap tier for work under payments/ or auth/, the call comes here instead
+        of route_requests. Engine-chosen ones are held by the floor; engineer pins pass.
+      owner: tooling
+      quirks:
+      - 'Holds: proposed cheap-tier calls on payments/ and auth/; Held calls: re-issued by Pi on the frontier tier'
+      - Held calls stay pending here; Pi re-issues them on the frontier tier, so a pending count of a few dozen
+        is normal.
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 3
+    row: 2
+- id: sensitive-floor
+  title: sensitive-path floor
+  use: builtin/gate@1
+  props:
+    team: tooling
+    target: floor-dispatcher
+    holds:
+      source:
+      - automated
+    engaged: 1
+    card:
+      purpose: Enforces the payments/auth floor. While engaged, no engine-chosen downgrade reaches the cheap provider;
+        only calls labelled as an engineer's pin pass.
+      owner: tooling, with security (Daniel Okafor) as approver
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 4
+    row: 2
+- id: floor-dispatcher
+  title: floor-dispatcher
+  use: builtin/worker@1
+  props:
+    team: tooling
+    source: sensitive-downgrades
+    target: openai-api
+    batch_per_min: 30
+    card:
+      purpose: Sends the floor lane's calls that the gate lets through to the cheap provider.
+      owner: tooling
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 5
+    row: 2
+- id: anthropic-api
+  title: Anthropic API (Claude Opus 5.5)
+  use: builtin/external_api@1
+  props:
+    team: providers
+    card:
+      purpose: The frontier tier. Its input_tokens count only the tokens after the last cache breakpoint; cache
+        reads and writes are reported in their own fields.
+      owner: providers (account owner Hana Bekele)
+      quirks:
+      - 'Model: claude-opus-5.5; Cache: 5 min default, write 1.25x, read 0.05x; Usage fields: input_tokens, cache_read_input_tokens,
+        cache_creation_input_tokens'
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 6
+    row: 0
+- id: openai-api
+  title: OpenAI API (gpt-6.1-terra)
+  use: builtin/external_api@1
+  props:
+    team: providers
+    card:
+      purpose: The cheap tier. Its input_tokens include the cached tokens, which are reported again in input_tokens_details.cached_tokens.
+      owner: providers (account owner Hana Bekele)
+      quirks:
+      - 'Model: gpt-6.1-terra; API: Responses; Cache: 30 min minimum, write 1.25x, read 0.05x; Usage fields: input_tokens
+        (includes cached), input_tokens_details.cached_tokens'
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 6
+    row: 2
+- id: openai-adapter
+  title: Pi OpenAI provider adapter
+  use: builtin/service@1
+  props:
+    team: dev-productivity
+    card:
+      purpose: The part of Pi that talks to OpenAI and turns each response's usage into a usage record for Copperline's
+        recorder.
+      owner: dev-productivity (upgrades Pi in the container image)
+      quirks:
+      - 'Part of: Pi (upstream package); Emits: one usage record per OpenAI response'
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 5
+    row: 3
+- id: usage-events
+  title: usage_events
+  use: builtin/queue@1
+  props:
+    team: finops
+    producers:
+    - id: anthropic-usage
+      per_min: 4
+      attrs:
+        channel: frontier
+    - id: openai-usage
+      per_min: 2
+      attrs:
+        channel: cheap
+    first_id: 900000
+    max_attempts: 5
+    retry_after_min: 1
+    backoff: linear
+    card:
+      purpose: One usage record per provider response, as the provider reported it.
+      owner: finops
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 6
+    row: 3
+- id: usage-recorder
+  title: usage-recorder
+  use: builtin/worker@1
+  props:
+    team: finops
+    source: usage-events
+    target: finops-api
+    batch_per_min: 100
+    card:
+      purpose: Decodes each usage record into cached, cache-write and uncached input tokens and output tokens, prices
+        it and posts it to finops-api.
+      owner: finops (Tsion Haile)
+      quirks:
+      - 'Decodes: cached, cache-write and uncached input tokens per provider; Feeds: finops-api, routing-board,
+        the router''s estimate check'
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+  layout:
+    col: 7
+    row: 3
+- id: finops-api
+  title: FinOps cost API
+  use: builtin/external_api@1
+  props:
+    team: finops
+    card:
+      purpose: Copperline's internal cost ledger; the VP's weekly agent-spend report reads it.
+      owner: finops (Tsion Haile)
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 8
+    row: 3
+- id: routing-board
+  title: Routing cost board
+  use: builtin/stats_board@1
+  props:
+    team: finops
+    sources:
+    - route-requests
+    - usage-events
+    - finops-api
+    window_hours: 24
+    card:
+      purpose: Calls, cost, cache hit rate and switches by hour and by tier. Tooling and finops read it every morning;
+        finops pages tooling when cost per task jumps.
+      owner: finops
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 8
+    row: 1
+- id: price-sync
+  title: price-sync
+  use: builtin/worker@1
+  props:
+    team: tooling
+    jobs:
+    - id: sheet-anthropic
+      every_min: 30
+      do: refresh
+      provider: anthropic-api
+      calls: 1
+    - id: sheet-openai
+      every_min: 30
+      do: refresh
+      provider: openai-api
+      calls: 1
+    card:
+      purpose: 'Keeps the price sheets the switch-cost estimator reads: input, output, cache write and read prices,
+        and cache lifetime per model.'
+      owner: tooling
+      schedule: every 30 minutes, per provider
+      quirks:
+      - 'Pulls: model prices, cache write and read multipliers, cache lifetime; Every: 30 min per provider'
+    ports:
+    - id: out
+      direction: out
+  layout:
+    col: 7
+    row: 0
+- id: audit-trail
+  title: Routing audit trail
+  use: builtin/audit_log@1
+  props:
+    team: security
+    staff:
+    - Hana Bekele
+    - Yonas Tesfaye
+    - Selam Girma
+    - Daniel Okafor
+    card:
+      purpose: Who pinned a tier with /route pin, who flipped the floor, who turned routing off. Security reviews
+        it weekly.
+      owner: security (Daniel Okafor)
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 4
+    row: 3
+- id: harbor-ci
+  title: Harbor eval runner
+  use: builtin/service@1
+  props:
+    team: tooling
+    card:
+      purpose: Runs the router's evaluations on SWE-rebench tasks nightly and on demand.
+      owner: tooling
+      quirks:
+      - 'Runs: SWE-rebench tasks through Pi, configurations A, B and Best; Writes: run files and receipts'
+    ports:
+    - id: out
+      direction: out
+  layout:
+    col: 0
+    row: 3
+- id: platform-chat
+  title: '#agent-platform'
+  use: builtin/chat@1
+  props:
+    team: tooling
+    threads:
+    - id: daily
+      title: '#agent-platform'
+      messages:
+      - at_min: 5
+        sender: Hana Bekele
+        text: Morning. Router receipts look normal; about a third of calls on the cheap tier.
+      - at_min: 20
+        sender: Tsion Haile
+        text: Cost board refreshed. Weekly spend report goes to the VP on Friday.
+    card:
+      purpose: Where engineers report odd routing and where tooling posts releases.
+      owner: tooling
+    ports:
+    - id: in
+      direction: in
+  layout:
+    col: 0
+    row: 0
+- id: decision-stream
+  title: routing.decisions (decision records stream)
+  use: builtin/message_log@1
+  layout:
+    col: 1
+    row: 4
+  props:
+    team: tooling
+    partitions: 1
+    rate_per_min: 3
+    retention_hours: 72
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+    card:
+      purpose: 'Every decision record the plugin writes: engine input and output, the policy rule that fired, the
+        stay and switch estimates, the reported usage and the task outcome.'
+      owner: tooling
+- id: decision-traces
+  title: decision-traces (JSONL in S3)
+  use: builtin/object_store@1
+  layout:
+    col: 2
+    row: 4
+  props:
+    team: tooling
+    role: sink
+    source: decision-stream
+    files: hourly_parquet
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+    card:
+      purpose: Writes the decision records to s3://copperline-routing-traces, one file per hour.
+      owner: tooling
+- id: decision-table
+  title: routing_decisions table
+  use: builtin/table@1
+  layout:
+    col: 3
+    row: 4
+  props:
+    team: tooling
+    source: decision-traces
+    partitioned_by: hour
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+    card:
+      purpose: The decision records as a table, one partition per hour; /route and the receipts read it.
+      owner: tooling
+- id: decisions-dashboard
+  title: Routing decisions dashboard
+  use: builtin/dashboard@1
+  layout:
+    col: 4
+    row: 4
+  props:
+    team: tooling
+    source: decision-table
+    metric: routing decisions
+    ratio_bp: 10000
+    ports:
+    - id: in
+      direction: in
+    card:
+      purpose: Decisions per hour; a gap means the plugin stopped writing records. Tooling on-call watches it.
+      owner: tooling
+- id: policy-gateway
+  use: software/api-gateway@1.0.0
+  props:
+    requests_per_min: 0
+  layout:
+    col: 5
+    row: 1
+connectors:
+- id: c-sessions-plugin
+  from: pi-sessions.out
+  to: router-plugin.in
+  kind: query
+- id: c-plugin-jev
+  from: router-plugin.out
+  to: jev-engine.in
+  kind: query
+- id: c-plugin-rules
+  from: router-plugin.out
+  to: rules-engine.in
+  kind: query
+- id: c-plugin-policy
+  from: router-plugin.out
+  to: policy-kb.in
+  kind: query
+- id: c-plugin-requests
+  from: router-plugin.out
+  to: route-requests.in
+  kind: stream
+- id: c-plugin-floorlane
+  from: router-plugin.out
+  to: sensitive-downgrades.in
+  kind: stream
+- id: c-plugin-audit
+  from: router-plugin.out
+  to: audit-trail.in
+  kind: stream
+- id: c-jev-requests
+  from: jev-engine.out
+  to: route-requests.in
+  kind: stream
+- id: c-jev-floorlane
+  from: jev-engine.out
+  to: sensitive-downgrades.in
+  kind: stream
+- id: c-rules-requests
+  from: rules-engine.out
+  to: route-requests.in
+  kind: stream
+- id: c-requests-dispatcher
+  from: route-requests.out
+  to: route-dispatcher.in
+  kind: stream
+- id: c-dispatcher-anthropic
+  from: route-dispatcher.out
+  to: anthropic-api.in
+  kind: query
+- id: c-dispatcher-openai
+  from: route-dispatcher.out
+  to: openai-adapter.in
+  kind: query
+- id: c-floorlane-gate
+  from: sensitive-downgrades.out
+  to: sensitive-floor.in
+  kind: stream
+- id: c-gate-floordispatcher
+  from: sensitive-floor.out
+  to: floor-dispatcher.in
+  kind: stream
+- id: c-floordispatcher-openai
+  from: floor-dispatcher.out
+  to: openai-api.in
+  kind: query
+- id: c-adapter-openai
+  from: openai-adapter.out
+  to: openai-api.in
+  kind: query
+- id: c-adapter-usage
+  from: openai-adapter.out
+  to: usage-events.in
+  kind: stream
+- id: c-usage-recorder
+  from: usage-events.out
+  to: usage-recorder.in
+  kind: stream
+- id: c-recorder-finops
+  from: usage-recorder.out
+  to: finops-api.in
+  kind: query
+- id: c-usage-board
+  from: usage-events.out
+  to: routing-board.in
+  kind: query
+- id: c-pricesync-anthropic
+  from: price-sync.out
+  to: anthropic-api.in
+  kind: query
+- id: c-pricesync-openai
+  from: price-sync.out
+  to: openai-api.in
+  kind: query
+- id: c-harbor-sessions
+  from: harbor-ci.out
+  to: pi-sessions.in
+  kind: batch
+- id: c-plugin-chat
+  from: router-plugin.out
+  to: platform-chat.in
+  kind: stream
+- id: c-plugin-decisions
+  from: router-plugin.out
+  to: decision-stream.in
+  kind: stream
+- id: c-decisions-sink
+  from: decision-stream.out
+  to: decision-traces.in
+  kind: stream
+- id: c-sink-table
+  from: decision-traces.out
+  to: decision-table.in
+  kind: batch
+- id: c-table-dashboard
+  from: decision-table.out
+  to: decisions-dashboard.in
+  kind: query
+- id: c-dispatcher-gateway
+  from: route-dispatcher.out
+  to: policy-gateway.requests_in
+  kind: query
+- id: c-floordispatcher-gateway
+  from: floor-dispatcher.out
+  to: policy-gateway.requests_in
+  kind: query
+domain: software
