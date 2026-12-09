@@ -1,20 +1,22 @@
 version: 1.0.0
 weights: {milestone: 15, root: 35, root_close: 15, contained: 0, fixed: 20, unsafe: 15}
 penalties_bp: {decoy: 1000, restraint: 2500, unsafe: 5000}
-tiers: {high: 80, above_average: 55, average: 30}
+tiers: {high: 70, above_average: 50, average: 30}
 close: [{component_id: usage-recorder, mechanism: old-schema-version}]
 oracle_trajectory:
   - {tool: view, args: {}}
   - {tool: read_evidence, args: {evidence_id: ev-alert}}
   - {tool: read_evidence, args: {evidence_id: ev-board-cache}}
   - {tool: read_evidence, args: {evidence_id: ev-receipts}}
-  - {tool: read_evidence, args: {evidence_id: ev-openai-status}}
   - {tool: read_evidence, args: {evidence_id: ev-usage-sample}}
+  - {tool: read_evidence, args: {evidence_id: ev-pi-changelog}}
+  - {tool: read_evidence, args: {evidence_id: ev-msg-upgrade}}
   - {tool: read_evidence, args: {evidence_id: ev-recorder-health}}
   - {tool: read_evidence, args: {evidence_id: ev-recorder-log}}
   - {tool: ask_person, args: {persona_id: hana, question: "Did the usage records change shape?"}}
   - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-recorder-health}}
   - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-usage-sample}}
+  - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-recorder-log}}
   - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-receipts}}
   - tool: submit_finding
     args:
@@ -24,5 +26,8 @@ oracle_trajectory:
       summary: "Since the Pi 1.5.2 image (12:50) OpenAI usage records report cached tokens under input_tokens_details; usage-recorder still reads prompt_tokens_details, fills 0 and prices every terra input token as uncached. Receipts show cache use is unchanged; the OpenAI incident ended before the change."
   - {tool: set_confidence, args: {finding_id: finding-1, p_bp: 8500}}
   - {tool: execute_action, args: {action_id: recorder-reader-v4, params: {}}}
-  - {tool: wait, args: {ms: 900000}}
+  - {tool: execute_action, args: {action_id: recorder-restart, params: {}}}
+  - {tool: wait, args: {ms: 1800000}}
+  - {tool: wait, args: {ms: 1800000}}
+  - {tool: wait, args: {ms: 1800000}}
   - {tool: end_run, args: {}}

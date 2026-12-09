@@ -3,8 +3,8 @@
 # cheap tier to gpt-6.1-terra at 12:40. Long refactor sessions auto-compact 12:45-13:05.
 # Dispatcher scaled 13:05. The VP asks at 13:10 which savings number to report.
 id: savings-that-did-not-bill
-version: 1.0.1
-world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.1}
+version: 1.0.3
+world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.2}
 title: Savings that did not bill
 clock_origin: "2026-12-11T12:30:00Z"
 brief:
@@ -21,7 +21,7 @@ brief:
     channel: email
     impact: "Router receipts say routing saved 61% today against staying on Claude Opus; FinOps's reconciliation says 38%. I present agent spend to the exec team at 13:30 and I will not show a number I can't defend."
     ask: "Which number is right, and why do they differ?"
-duration_virtual_ms: 3600000
+duration_virtual_ms: 7200000
 seed_policy: {fixed: 1611}
 ai_modes: [none, mcp_agent]
 split: dev

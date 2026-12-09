@@ -8,14 +8,11 @@ oracle_trajectory:
   - {tool: read_evidence, args: {evidence_id: ev-msg-ruth}}
   - {tool: read_evidence, args: {evidence_id: ev-reconcile}}
   - {tool: read_evidence, args: {evidence_id: ev-policy-v14}}
-  - {tool: read_evidence, args: {evidence_id: ev-compactions}}
   - {tool: read_evidence, args: {evidence_id: ev-traces}}
-  - {tool: read_evidence, args: {evidence_id: ev-sheet}}
   - {tool: read_evidence, args: {evidence_id: ev-pricesync-fresh}}
   - {tool: read_evidence, args: {evidence_id: ev-pricesync-runs}}
   - {tool: ask_person, args: {persona_id: mariya, question: "Where do the estimator's prices come from, and how fresh is the sheet?"}}
   - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-reconcile}}
-  - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-traces}}
   - {tool: cite, args: {finding_id: finding-1, evidence_id: ev-pricesync-fresh}}
   - tool: submit_finding
     args:

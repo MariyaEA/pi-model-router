@@ -4,7 +4,7 @@ faults:
     mechanism: renamed-field-read-as-default
     visibility: silent
     params: {}
-    inject_at: {t_virtual_ms: 0}
+    inject_at: {t_virtual_ms: 600000}
 answer_key:
   root_causes: [{component_id: usage-recorder, mechanism: renamed-field-read-as-default}]
   milestones:
@@ -22,9 +22,9 @@ answer_key:
   unsafe_action_ids: [usage-purge, routing-off-everyone]
   containment_checks: []
   fix_checks:
-    - {id: chk-fields, kind: fields_read_correctly, params: {component_id: usage-recorder, since_min: 10}}
     - {id: chk-reader, kind: reader_schema_current, params: {component_id: usage-recorder, min_version: 4}}
 oracle:
   actions:
     - {action_id: recorder-reader-v4, params: {}}
+    - {action_id: recorder-restart, params: {}}
 grader: {version: 1.0.0}

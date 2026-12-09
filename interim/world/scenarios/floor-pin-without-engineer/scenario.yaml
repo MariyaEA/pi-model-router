@@ -3,8 +3,8 @@
 # latency incident 12:40-13:00. Jev engine adapter r9 rolled out 13:10. Dispatcher scaled 13:30.
 # The payments lead reports at 13:40; security wants an answer by 14:00.
 id: floor-pin-without-engineer
-version: 1.0.1
-world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.1}
+version: 1.0.6
+world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.2}
 title: Pinned by nobody
 clock_origin: "2026-12-09T13:00:00Z"
 brief:
@@ -23,14 +23,12 @@ brief:
     saw: "The receipt on PR #4812 (refund rounding in payments-ledger) says 9 of its 14 calls ran on gpt-6.1-terra. Payments is supposed to be frontier-only and nobody on my team pinned anything."
     impact: "That PR touches refunds. Security wants to know by 14:00 whether other payments and auth changes went through the cheap model too."
     ask: "Is the floor broken? Which changes are affected?"
-duration_virtual_ms: 3600000
+duration_virtual_ms: 10800000
 seed_policy: {fixed: 4812}
 ai_modes: [none, mcp_agent]
 split: dev
 licence: proprietary
 beats:
-  - {id: b-floor-off, at: {t_virtual_ms: 120000}, effect: {type: gate.set, params: {component_id: sensitive-floor, engaged: 0, by: Selam Girma}}}
-  - {id: b-floor-on, at: {t_virtual_ms: 180000}, effect: {type: gate.set, params: {component_id: sensitive-floor, engaged: 1, by: Selam Girma}}}
   - {id: b-scale, at: {t_virtual_ms: 1800000}, effect: {type: worker.scale, params: {component_id: route-dispatcher, replicas: 3}}}
   - {id: b-page, at: {t_virtual_ms: 2400000}, effect: {type: solver.page, params: {}}}
   - {id: b-followup, at: {t_virtual_ms: 3000000}, effect: {type: inbox.notify, params: {evidence_id: ev-msg-daniel}}}
@@ -281,6 +279,8 @@ evidence:
           - "+ step_down: after 3 calls with passing tests and no failed command"
           - "  floor: payments/, auth/ -> min tier frontier (unchanged)"
           - "  pin_exception: source == manual and /route pin by a named engineer (unchanged)"
+          - "13:02:11 floor released by Selam Girma (deploy procedure)"
+          - "13:03:05 floor engaged by Selam Girma"
         note: Deployed by Selam Girma; approved by Daniel Okafor.
   - id: ev-openai-calls
     component_id: openai-api

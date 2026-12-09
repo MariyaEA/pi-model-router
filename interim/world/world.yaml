@@ -1,7 +1,7 @@
 # Copperline routed Pi platform, version 2 (world v2): every component is part of how a model routing
 # decision is made, priced, dispatched, billed, recorded and explained. A world holds no fault.
 id: software/mariyaalemu-copperline-mariya
-version: 2.0.1
+version: 2.0.2
 title: Copperline Routed Pi Harness
 components:
 - id: pi-sessions
@@ -219,12 +219,10 @@ components:
       per_min: 4
       attrs:
         channel: frontier
-        source: automated
     - id: cheap-calls
       per_min: 2
       attrs:
         channel: cheap
-        source: automated
     mix:
       campaign:
         general: 7600

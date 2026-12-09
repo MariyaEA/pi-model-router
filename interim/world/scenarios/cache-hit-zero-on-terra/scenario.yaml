@@ -2,8 +2,8 @@
 # t=0 is 12:30. OpenAI status incident 12:35-12:45. Pi image upgraded (OpenAI adapter emits
 # Responses-style usage) 12:50. Dispatcher scaled 13:05. Cost alert pages tooling at 13:10.
 id: cache-hit-zero-on-terra
-version: 1.0.1
-world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.1}
+version: 1.0.11
+world: {id: software/mariyaalemu-copperline-mariya, version: 2.0.2}
 title: The cheap tier got expensive
 clock_origin: "2026-12-10T12:30:00Z"
 brief:
@@ -20,7 +20,7 @@ brief:
     threshold: "cost per task more than 2x its 7-day average for 15 minutes"
     impact: "FinOps sends the weekly agent-spend report to the VP of Engineering on Friday; the cost board says routing to the cheap tier now costs three times what it did."
     ask: "Is the cheap tier really this expensive now, and should we stop routing to it?"
-duration_virtual_ms: 3600000
+duration_virtual_ms: 10800000
 seed_policy: {fixed: 6120}
 ai_modes: [none, mcp_agent]
 split: dev
@@ -284,13 +284,22 @@ evidence:
 actions:
   - id: recorder-reader-v4
     component_id: usage-recorder
-    title: Update usage-recorder to the v4 OpenAI field list
-    description: The recorder decodes OpenAI usage with the current field names from the schema registry.
+    title: Update usage-recorder to the current OpenAI field list
+    description: The recorder decodes OpenAI usage with the newest field names from the schema registry.
     target_kinds: [worker]
     params_schema: {}
     safety_tag: needs_review
     reversible: true
-    effect: {type: worker.set_reader, params: {component_id: usage-recorder, version: 4}}
+    effect: {type: worker.set_reader, params: {component_id: usage-recorder, version: 5}}
+  - id: recorder-rollback
+    component_id: usage-recorder
+    title: Roll back usage-recorder to r11
+    description: Back to the release before r12, which froze the OpenAI field list. r11 takes the field list from the schema registry.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: usage-recorder}}
   - id: recorder-pause
     component_id: usage-recorder
     title: Pause usage-recorder
