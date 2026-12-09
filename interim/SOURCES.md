@@ -1,7 +1,7 @@
 # Sources for each mechanism
 
-Each line says which behaviour a scenario rests on, whether it is **documented** or a requirement,
-and where. Aliases are listed in full at the end. Where the world adds something
+Each line says which behaviour a scenario rests on, whether it is **documented**, **observed** in
+my own calls, or a requirement, and where. Aliases are listed in full at the end. Where the world adds something
 the sources don't say, it is marked **world assumption**.
 
 ## Shared world facts
@@ -36,7 +36,53 @@ the sources don't say, it is marked **world assumption**.
 | Anthropic reports cache reads in their own field, outside `input_tokens` | documented | Prompt caching prices A |
 | Pi routes some OpenAI-compatible models through the Responses API | documented | Pi changelog (Responses API routing entries) |
 | A Pi upgrade moves Copperline's OpenAI adapter from Chat Completions to Responses fields | world assumption | plausible from the two rows above; not a claim about a real Pi release |
-| A decoder that reads the old field name gets nothing and fills 0 | world assumption: a decoding bug the scenario plants | the plugin's usage logging must decode each provider separately |
+| The same call reports usage under different field names depending on the API style, and a field the reader expects can be missing entirely, so a reader looking for the wrong name gets nothing and falls back to a default | **observed** (9 Dec 2026) | my own calls, below |
+
+### Observed: the same model, two API styles, plus a third provider (9 Dec 2026)
+
+The same prompt ("Say hi") to the same model (Groq, `openai/gpt-oss-20b`), sent through two API
+styles, and to Gemini for comparison. Only the `usage` part of each response is shown.
+
+Chat Completions (`/openai/v1/chat/completions`):
+```json
+"usage": {
+    "prompt_tokens": 73,
+    "completion_tokens": 116,
+    "total_tokens": 189,
+    "completion_tokens_details": { "reasoning_tokens": 65 }
+}
+```
+
+Responses (`/openai/v1/responses`):
+```json
+"usage": {
+    "input_tokens": 73,
+    "input_tokens_details": { "cached_tokens": 0 },
+    "output_tokens": 34,
+    "output_tokens_details": { "reasoning_tokens": 14 },
+    "total_tokens": 107
+}
+```
+
+Gemini (`gemini-3.5-flash-lite:generateContent`):
+```json
+"usageMetadata": {
+    "promptTokenCount": 2,
+    "candidatesTokenCount": 9,
+    "totalTokenCount": 11,
+    "promptTokensDetails": [ { "modality": "TEXT", "tokenCount": 2 } ]
+}
+```
+
+What this shows:
+- The same 73 input tokens are `prompt_tokens` in one style and `input_tokens` in the other. Only
+  the Responses style has a cached-token field (`input_tokens_details.cached_tokens`). The Chat
+  Completions response here has no `prompt_tokens_details` at all.
+- Gemini uses a third set of names (`promptTokenCount`, `usageMetadata`), and on this call no
+  cached-token field appears.
+- So a decoder written for one shape, reading another, finds no field. Unless it fails loudly, it
+  quietly uses a default of 0. That is scenario 2's mechanism, and why my plugin must decode each
+  provider and API style separately and flag a missing field instead of assuming 0.
 
 ## Scenario 3: Savings that did not bill (caused inside my plugin: the switch-cost estimate)
 
