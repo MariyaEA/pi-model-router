@@ -20,3 +20,6 @@ auth.json
 *.log
 .venv/
 __pycache__/
+
+# Local benchmark artifacts
+artifacts/
