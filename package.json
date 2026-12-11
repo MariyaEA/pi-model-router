@@ -1,0 +1,30 @@
+{
+  "name": "pi-model-router",
+  "version": "0.2.0",
+  "description": "Policy-driven, cache-aware model routing for Pi coding agents",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MariyaEA/pi-model-router.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/MariyaEA/pi-model-router/issues"
+  },
+  "homepage": "https://github.com/MariyaEA/pi-model-router#readme",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
