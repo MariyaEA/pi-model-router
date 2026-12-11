@@ -1,3 +1,9 @@
+import { readFileSync } from "node:fs";
+import { buildSubtaskPrompt } from
+  "../src/context/integrity.ts";
+import type { SubtaskSpec } from
+  "../src/context/integrity.ts";
+
 import type { ExtensionAPI } from
   "@earendil-works/pi-coding-agent";
 
@@ -43,7 +49,7 @@ export default function (pi: ExtensionAPI) {
     "/tmp/router-trace.jsonl"
   );
 
-  let enabled = true;
+  let enabled = process.env.ROUTER_ENABLED !== "false";
   let blocked = false;
   let callId = 0;
   let startedAt = 0;
@@ -55,6 +61,35 @@ export default function (pi: ExtensionAPI) {
 
   const modelMix: Record<string, number> = {};
   const testCalls = new Set<string>();
+
+  const lastProviderRequest = new Map<string, number>();
+
+  async function paceProvider(provider: string) {
+    const intervalMs =
+      provider === "google" ? 13000 :
+      provider === "groq" ? 65000 : 0;
+
+    const previous = lastProviderRequest.get(provider);
+
+    const waitMs = previous === undefined
+      ? 0
+      : Math.max(0, previous + intervalMs - Date.now());
+
+    if (waitMs > 0) {
+      trace.write("rate_limit_wait", {
+        callId,
+        provider,
+        waitMs,
+        reason: "Free-tier request pacing",
+      });
+
+      await new Promise<void>(
+        resolve => setTimeout(resolve, waitMs)
+      );
+    }
+
+    lastProviderRequest.set(provider, Date.now());
+  }
 
   function receipt() {
     return {
@@ -96,6 +131,7 @@ export default function (pi: ExtensionAPI) {
         callId,
         reason: "Current model is not allowlisted",
       });
+      ctx.abort();
       return;
     }
 
@@ -123,9 +159,15 @@ export default function (pi: ExtensionAPI) {
 
     const signals = state.snapshot(current);
 
-    const contextTokens =
-      ctx.getContextUsage()?.tokens ??
-      signals.estimatedPrefixTokens;
+    const systemTokens = Math.ceil(
+      ctx.getSystemPrompt().length / 4
+    );
+
+    const contextTokens = Math.max(
+      systemTokens,
+      ctx.getContextUsage()?.tokens ?? 0,
+      signals.estimatedPrefixTokens
+    );
 
     const decision = await coordinator.decide({
       signals,
@@ -151,6 +193,7 @@ export default function (pi: ExtensionAPI) {
         callId,
         reason: decision.reason,
       });
+      ctx.abort();
       return;
     }
 
@@ -172,6 +215,7 @@ export default function (pi: ExtensionAPI) {
 
       if (!success) {
         blocked = true;
+        ctx.abort();
         return;
       }
 
@@ -196,7 +240,12 @@ export default function (pi: ExtensionAPI) {
     // Do not return replacement messages.
   });
 
-  pi.on("before_provider_request", event => {
+  pi.on("before_provider_request", async (event, ctx) => {
+    if (ctx.model) {
+      await paceProvider(ctx.model.provider);
+    }
+
+    startedAt = Date.now();
     trace.write("provider_request", {
       callId,
       fingerprint: contextFingerprint(event.payload),
@@ -326,6 +375,56 @@ export default function (pi: ExtensionAPI) {
       callId,
       cacheReset: true,
     });
+  });
+
+  pi.registerCommand("route-subtask", {
+    description: "Start a fresh session from a written subtask specification",
+
+    handler: async (args, ctx) => {
+      if (!enabled || blocked) {
+        ctx.ui.notify("Routing unavailable", "error");
+        return;
+      }
+
+      const spec = JSON.parse(
+        readFileSync(args.trim(), "utf8")
+      ) as SubtaskSpec;
+
+      const prompt = buildSubtaskPrompt(spec);
+
+      await ctx.waitForIdle();
+
+      trace.write("subtask_requested", {
+        callId,
+        specificationHash: contextFingerprint(spec),
+        promptHash: contextFingerprint(prompt),
+      });
+
+      const result = await ctx.newSession({
+        parentSession: ctx.sessionManager.getSessionFile(),
+
+        withSession: async (freshCtx) => {
+          state.recordFreshSubtask();
+
+          for (const path of spec.relevantFiles) {
+            state.recordPath(path);
+          }
+
+          trace.write("fresh_subtask", {
+            callId,
+            cacheReset: true,
+            mutation: "written_specification",
+            specificationHash: contextFingerprint(spec),
+          });
+
+          await freshCtx.sendUserMessage(prompt);
+        },
+      });
+
+      if (result.cancelled) {
+        trace.write("subtask_cancelled", { callId });
+      }
+    },
   });
 
   pi.registerCommand("route", {
