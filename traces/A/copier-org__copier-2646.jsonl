@@ -1,0 +1,137 @@
+{"engine":"rules","enabled":false,"timestamp":"2026-12-12T08:05:28.018Z","type":"session_start"}
+{"callId":1,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:05:28.024Z","type":"routing_disabled"}
+{"callId":1,"messageCount":2,"fingerprint":"6a0d4a1d962ce521b596661c71cc05339d5e488d7878ed33e4f40d77c2bfb6b8","mutation":"none","timestamp":"2026-12-12T08:05:28.027Z","type":"context"}
+{"callId":1,"fingerprint":"fc061b7f80343c49f737621a71c669e60bc2997041e19348c5e4cc563aaadba7","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:05:28.055Z","type":"provider_request"}
+{"callId":1,"model":"google/gemini-3.5-flash","usage":{"input":1511,"output":106,"cacheRead":0,"cacheWrite":0,"reasoning":78,"totalTokens":1617,"cost":{"input":0.0022665,"output":0.000954,"cacheRead":0,"cacheWrite":0,"total":0.0032205,"totalFromProvider":false}},"latencyMs":15382,"stopReason":"toolUse","timestamp":"2026-12-12T08:05:43.437Z","type":"usage"}
+{"callId":1,"tool":"bash","isTest":false,"failed":true,"durationMs":77,"timestamp":"2026-12-12T08:05:43.520Z","type":"tool_outcome"}
+{"callId":2,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:05:43.523Z","type":"routing_disabled"}
+{"callId":2,"messageCount":4,"fingerprint":"a10abf9fbdd84a760ef058d00882d05037bf8dfbc54f03ac1e5d7a3e2cb057f7","mutation":"none","timestamp":"2026-12-12T08:05:43.525Z","type":"context"}
+{"callId":2,"fingerprint":"9e7181e2b70c0e9438664e79521b99ee7fb3405b74326c0728fb5a4bb180004f","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:05:43.530Z","type":"provider_request"}
+{"callId":2,"model":"google/gemini-3.5-flash","usage":{"input":1651,"output":48,"cacheRead":0,"cacheWrite":0,"reasoning":22,"totalTokens":1699,"cost":{"input":0.0024765,"output":0.000432,"cacheRead":0,"cacheWrite":0,"total":0.0029085,"totalFromProvider":false}},"latencyMs":2018,"stopReason":"toolUse","timestamp":"2026-12-12T08:05:45.548Z","type":"usage"}
+{"callId":2,"tool":"bash","isTest":false,"failed":true,"durationMs":107,"timestamp":"2026-12-12T08:05:45.658Z","type":"tool_outcome"}
+{"callId":3,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:05:45.659Z","type":"routing_disabled"}
+{"callId":3,"messageCount":6,"fingerprint":"26ea77a3ebba4a0eb06bc848eda0662bb6778a07220e21b2dd59003f475574aa","mutation":"none","timestamp":"2026-12-12T08:05:45.660Z","type":"context"}
+{"callId":3,"provider":"google","waitMs":10869,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:05:45.661Z","type":"rate_limit_wait"}
+{"callId":3,"fingerprint":"daba4a70d500303b8f2369355916f3b02ff6e4a3aa65ee3951f14b557e1c0b22","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:05:56.541Z","type":"provider_request"}
+{"callId":3,"model":"google/gemini-3.5-flash","usage":{"input":1721,"output":57,"cacheRead":0,"cacheWrite":0,"reasoning":34,"totalTokens":1778,"cost":{"input":0.0025815,"output":0.000513,"cacheRead":0,"cacheWrite":0,"total":0.0030945,"totalFromProvider":false}},"latencyMs":2705,"stopReason":"toolUse","timestamp":"2026-12-12T08:05:59.245Z","type":"usage"}
+{"callId":3,"tool":"bash","isTest":false,"failed":false,"durationMs":97,"timestamp":"2026-12-12T08:05:59.344Z","type":"tool_outcome"}
+{"callId":4,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:05:59.345Z","type":"routing_disabled"}
+{"callId":4,"messageCount":8,"fingerprint":"3f381eabababe5529ebf3a8c92f84aeb3e99051345b8a2bb855dbdebcfc286cf","mutation":"none","timestamp":"2026-12-12T08:05:59.345Z","type":"context"}
+{"callId":4,"provider":"google","waitMs":10192,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:05:59.348Z","type":"rate_limit_wait"}
+{"callId":4,"fingerprint":"edbab70215db2c54445fe7c455251f898cc9669c4a53f3594f329dc8edab56cd","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:06:09.547Z","type":"provider_request"}
+{"callId":4,"model":"google/gemini-3.5-flash","usage":{"input":3320,"output":80,"cacheRead":0,"cacheWrite":0,"reasoning":50,"totalTokens":3400,"cost":{"input":0.00498,"output":0.00072,"cacheRead":0,"cacheWrite":0,"total":0.0057,"totalFromProvider":false}},"latencyMs":2416,"stopReason":"toolUse","timestamp":"2026-12-12T08:06:11.962Z","type":"usage"}
+{"callId":4,"tool":"read","isTest":false,"failed":false,"durationMs":11,"timestamp":"2026-12-12T08:06:11.976Z","type":"tool_outcome"}
+{"callId":5,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:06:11.977Z","type":"routing_disabled"}
+{"callId":5,"messageCount":10,"fingerprint":"18e1b0bd81a20a1f7df9ee774c5f6a38a713c8783c116668002398fdfb294cbc","mutation":"none","timestamp":"2026-12-12T08:06:11.978Z","type":"context"}
+{"callId":5,"provider":"google","waitMs":10567,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:06:11.979Z","type":"rate_limit_wait"}
+{"callId":5,"fingerprint":"a964e8c027bfe6214c5295374b55cdc11e79bec0f32a0a53427407f69b1bef84","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:06:22.557Z","type":"provider_request"}
+{"callId":5,"model":"google/gemini-3.5-flash","usage":{"input":5332,"output":48,"cacheRead":0,"cacheWrite":0,"reasoning":16,"totalTokens":5380,"cost":{"input":0.007998,"output":0.000432,"cacheRead":0,"cacheWrite":0,"total":0.00843,"totalFromProvider":false}},"latencyMs":3743,"stopReason":"toolUse","timestamp":"2026-12-12T08:06:26.299Z","type":"usage"}
+{"callId":5,"tool":"read","isTest":false,"failed":false,"durationMs":2,"timestamp":"2026-12-12T08:06:26.305Z","type":"tool_outcome"}
+{"callId":6,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:06:26.307Z","type":"routing_disabled"}
+{"callId":6,"messageCount":12,"fingerprint":"311995d8b40f05c8a4e1ea6b8d6ed790e39bf8bbebc3a6a1e8bc829a2fca6baa","mutation":"none","timestamp":"2026-12-12T08:06:26.307Z","type":"context"}
+{"callId":6,"provider":"google","waitMs":9247,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:06:26.309Z","type":"rate_limit_wait"}
+{"callId":6,"fingerprint":"360aa570f691f449fa9d1aaf645fa15714773c9b3d710ee2ae796e2956b65aa6","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:06:35.567Z","type":"provider_request"}
+{"callId":6,"model":"google/gemini-3.5-flash","usage":{"input":5882,"output":276,"cacheRead":0,"cacheWrite":0,"reasoning":251,"totalTokens":6158,"cost":{"input":0.008823000000000001,"output":0.002484,"cacheRead":0,"cacheWrite":0,"total":0.011307000000000001,"totalFromProvider":false}},"latencyMs":15609,"stopReason":"toolUse","timestamp":"2026-12-12T08:06:51.175Z","type":"usage"}
+{"callId":6,"tool":"bash","isTest":false,"failed":false,"durationMs":99,"timestamp":"2026-12-12T08:06:51.276Z","type":"tool_outcome"}
+{"callId":7,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:06:51.277Z","type":"routing_disabled"}
+{"callId":7,"messageCount":14,"fingerprint":"b852017d414f6977b35ad5a2e0a3c274deec28c9007f64cdc1651022ecb52a32","mutation":"none","timestamp":"2026-12-12T08:06:51.278Z","type":"context"}
+{"callId":7,"fingerprint":"702a497e987f10d7b4a7443917a7e86cb300c21d53593d155b1cf58eec460b9d","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:06:51.279Z","type":"provider_request"}
+{"callId":7,"model":"google/gemini-3.5-flash","usage":{"input":6272,"output":58,"cacheRead":0,"cacheWrite":0,"reasoning":29,"totalTokens":6330,"cost":{"input":0.009408,"output":0.000522,"cacheRead":0,"cacheWrite":0,"total":0.00993,"totalFromProvider":false}},"latencyMs":2110,"stopReason":"toolUse","timestamp":"2026-12-12T08:06:53.389Z","type":"usage"}
+{"callId":7,"tool":"read","isTest":false,"failed":false,"durationMs":4,"timestamp":"2026-12-12T08:06:53.394Z","type":"tool_outcome"}
+{"callId":8,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:06:53.396Z","type":"routing_disabled"}
+{"callId":8,"messageCount":16,"fingerprint":"bfce483a1b5263a81790ef06afda056df17260516125b06ea79a5b80856848b0","mutation":"none","timestamp":"2026-12-12T08:06:53.397Z","type":"context"}
+{"callId":8,"provider":"google","waitMs":10879,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:06:53.399Z","type":"rate_limit_wait"}
+{"callId":8,"fingerprint":"97f00029437c6e61dcdf0c2453a207a47b8a52ffce9745edb0a21ad8258ee659","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:07:04.288Z","type":"provider_request"}
+{"callId":8,"model":"google/gemini-3.5-flash","usage":{"input":7612,"output":45,"cacheRead":0,"cacheWrite":0,"reasoning":14,"totalTokens":7657,"cost":{"input":0.011418000000000001,"output":0.000405,"cacheRead":0,"cacheWrite":0,"total":0.011823,"totalFromProvider":false}},"latencyMs":3039,"stopReason":"toolUse","timestamp":"2026-12-12T08:07:07.326Z","type":"usage"}
+{"callId":8,"tool":"read","isTest":false,"failed":false,"durationMs":4,"timestamp":"2026-12-12T08:07:07.331Z","type":"tool_outcome"}
+{"callId":9,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:07:07.332Z","type":"routing_disabled"}
+{"callId":9,"messageCount":18,"fingerprint":"7c9aa1e2759a745e4999c1138e083d8a803324bdc0ebb7e3f0324982e16dc86d","mutation":"none","timestamp":"2026-12-12T08:07:07.334Z","type":"context"}
+{"callId":9,"provider":"google","waitMs":9951,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:07:07.336Z","type":"rate_limit_wait"}
+{"callId":9,"fingerprint":"82c1fc9536dedb8bd2fcd66b1a243c9c360f92e688ea2bce25fb691c504fc56a","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:07:17.298Z","type":"provider_request"}
+{"callId":9,"model":"google/gemini-3.5-flash","usage":{"input":8907,"output":76,"cacheRead":0,"cacheWrite":0,"reasoning":45,"totalTokens":8983,"cost":{"input":0.0133605,"output":0.000684,"cacheRead":0,"cacheWrite":0,"total":0.014044500000000001,"totalFromProvider":false}},"latencyMs":3039,"stopReason":"toolUse","timestamp":"2026-12-12T08:07:20.335Z","type":"usage"}
+{"callId":9,"tool":"read","isTest":false,"failed":false,"durationMs":4,"timestamp":"2026-12-12T08:07:20.340Z","type":"tool_outcome"}
+{"callId":10,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:07:20.342Z","type":"routing_disabled"}
+{"callId":10,"messageCount":20,"fingerprint":"c0dd1d6786b7763e93deaa354ad770864e7426338f9c3aba38d62799f591450d","mutation":"none","timestamp":"2026-12-12T08:07:20.344Z","type":"context"}
+{"callId":10,"provider":"google","waitMs":9946,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:07:20.350Z","type":"rate_limit_wait"}
+{"callId":10,"fingerprint":"ef9763e56674670503fa285d779ab5c9e9fe1af13d2c5cb49a62b009c5674bed","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:07:30.308Z","type":"provider_request"}
+{"callId":10,"model":"google/gemini-3.5-flash","usage":{"input":3540,"output":64,"cacheRead":6874,"cacheWrite":0,"reasoning":33,"totalTokens":10478,"cost":{"input":0.0053100000000000005,"output":0.000576,"cacheRead":0.0010310999999999999,"cacheWrite":0,"total":0.006917100000000001,"totalFromProvider":false}},"latencyMs":3571,"stopReason":"toolUse","timestamp":"2026-12-12T08:07:33.877Z","type":"usage"}
+{"callId":10,"tool":"read","isTest":false,"failed":false,"durationMs":3,"timestamp":"2026-12-12T08:07:33.882Z","type":"tool_outcome"}
+{"callId":11,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:07:33.884Z","type":"routing_disabled"}
+{"callId":11,"messageCount":22,"fingerprint":"3908d09b41b707fc0f324d2fb7c86ccced5c0c99f01fc4d47362118f2d242650","mutation":"none","timestamp":"2026-12-12T08:07:33.885Z","type":"context"}
+{"callId":11,"provider":"google","waitMs":9419,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:07:33.887Z","type":"rate_limit_wait"}
+{"callId":11,"fingerprint":"4edc432c0e4ef826eb880fa97f982a4ee7ce3ada2f0edb99d2d1283c80eeb2be","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:07:43.313Z","type":"provider_request"}
+{"callId":11,"model":"google/gemini-3.5-flash","usage":{"input":3383,"output":51,"cacheRead":8380,"cacheWrite":0,"reasoning":20,"totalTokens":11814,"cost":{"input":0.0050745,"output":0.000459,"cacheRead":0.0012569999999999999,"cacheWrite":0,"total":0.0067905,"totalFromProvider":false}},"latencyMs":4922,"stopReason":"toolUse","timestamp":"2026-12-12T08:07:48.234Z","type":"usage"}
+{"callId":11,"tool":"read","isTest":false,"failed":false,"durationMs":2,"timestamp":"2026-12-12T08:07:48.237Z","type":"tool_outcome"}
+{"callId":12,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:07:48.239Z","type":"routing_disabled"}
+{"callId":12,"messageCount":24,"fingerprint":"8119186122a3ae14f361db2942d60f8bca8ca366e478c409d79132508957aff2","mutation":"none","timestamp":"2026-12-12T08:07:48.240Z","type":"context"}
+{"callId":12,"provider":"google","waitMs":8071,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:07:48.241Z","type":"rate_limit_wait"}
+{"callId":12,"fingerprint":"9a5d79ce45b299b08e4e92cf3d7393233b2deb37c392ba7efe0af0fa33e7d032","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:07:56.320Z","type":"provider_request"}
+{"callId":12,"model":"google/gemini-3.5-flash","usage":{"input":2807,"output":680,"cacheRead":9725,"cacheWrite":0,"reasoning":657,"totalTokens":13212,"cost":{"input":0.0042105,"output":0.00612,"cacheRead":0.00145875,"cacheWrite":0,"total":0.01178925,"totalFromProvider":false}},"latencyMs":5352,"stopReason":"toolUse","timestamp":"2026-12-12T08:08:01.671Z","type":"usage"}
+{"callId":12,"tool":"bash","isTest":false,"failed":false,"durationMs":96,"timestamp":"2026-12-12T08:08:01.771Z","type":"tool_outcome"}
+{"callId":13,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:08:01.772Z","type":"routing_disabled"}
+{"callId":13,"messageCount":26,"fingerprint":"b3d17d6202724a4de2139b8d004dfca84f8b083e08d64c9d38e9f412acfac366","mutation":"none","timestamp":"2026-12-12T08:08:01.773Z","type":"context"}
+{"callId":13,"provider":"google","waitMs":7546,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:08:01.773Z","type":"rate_limit_wait"}
+{"callId":13,"fingerprint":"e843815b146ee61042c9090d36a731c538b7e42cc4de9e32f5d1cd1ceaedc2a9","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:08:09.327Z","type":"provider_request"}
+{"callId":13,"model":"google/gemini-3.5-flash","usage":{"input":3207,"output":84,"cacheRead":10593,"cacheWrite":0,"reasoning":55,"totalTokens":13884,"cost":{"input":0.0048105000000000005,"output":0.000756,"cacheRead":0.00158895,"cacheWrite":0,"total":0.007155450000000001,"totalFromProvider":false}},"latencyMs":4099,"stopReason":"toolUse","timestamp":"2026-12-12T08:08:13.425Z","type":"usage"}
+{"callId":13,"tool":"read","isTest":false,"failed":false,"durationMs":4,"timestamp":"2026-12-12T08:08:13.430Z","type":"tool_outcome"}
+{"callId":14,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:08:13.431Z","type":"routing_disabled"}
+{"callId":14,"messageCount":28,"fingerprint":"e1ecf99e94d2c8a544cf569bbc43f8f4bf68f3eb3a46312300e68cb8d4c6402f","mutation":"none","timestamp":"2026-12-12T08:08:13.433Z","type":"context"}
+{"callId":14,"provider":"google","waitMs":8890,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:08:13.436Z","type":"rate_limit_wait"}
+{"callId":14,"fingerprint":"a548240c2d24f02161d8bf7ebaae7aa020c8a8aebb7ee1e20bcadae8b13286ae","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:08:22.335Z","type":"provider_request"}
+{"callId":14,"model":"google/gemini-3.5-flash","usage":{"input":3317,"output":88,"cacheRead":11739,"cacheWrite":0,"reasoning":57,"totalTokens":15144,"cost":{"input":0.0049755,"output":0.000792,"cacheRead":0.00176085,"cacheWrite":0,"total":0.00752835,"totalFromProvider":false}},"latencyMs":3560,"stopReason":"toolUse","timestamp":"2026-12-12T08:08:25.894Z","type":"usage"}
+{"callId":14,"tool":"read","isTest":false,"failed":false,"durationMs":4,"timestamp":"2026-12-12T08:08:25.899Z","type":"tool_outcome"}
+{"callId":15,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:08:25.901Z","type":"routing_disabled"}
+{"callId":15,"messageCount":30,"fingerprint":"b8b490c91d7964f3bb10e791e5e295b766aa206861c441054c1b3740000f7073","mutation":"none","timestamp":"2026-12-12T08:08:25.904Z","type":"context"}
+{"callId":15,"provider":"google","waitMs":9426,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:08:25.908Z","type":"rate_limit_wait"}
+{"callId":15,"fingerprint":"1c063ba5d7998aea41b2ce2652a1500dfd646fb62166c55b27894b67ebd1468d","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:08:35.347Z","type":"provider_request"}
+{"callId":15,"model":"google/gemini-3.5-flash","usage":{"input":3052,"output":291,"cacheRead":12997,"cacheWrite":0,"reasoning":268,"totalTokens":16340,"cost":{"input":0.0045780000000000005,"output":0.002619,"cacheRead":0.00194955,"cacheWrite":0,"total":0.00914655,"totalFromProvider":false}},"latencyMs":4469,"stopReason":"toolUse","timestamp":"2026-12-12T08:08:39.814Z","type":"usage"}
+{"callId":15,"tool":"bash","isTest":false,"failed":false,"durationMs":105,"timestamp":"2026-12-12T08:08:39.921Z","type":"tool_outcome"}
+{"callId":16,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:08:39.923Z","type":"routing_disabled"}
+{"callId":16,"messageCount":32,"fingerprint":"0722b9de8bf373fc05859aeec485867c34d8fba7112e6220cc8743382fe58463","mutation":"none","timestamp":"2026-12-12T08:08:39.923Z","type":"context"}
+{"callId":16,"provider":"google","waitMs":8420,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:08:39.925Z","type":"rate_limit_wait"}
+{"callId":16,"fingerprint":"2e2d831872c3d30512e4342138131f8b25cd2d40fff3e04433bf2344f0e206a1","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:08:48.353Z","type":"provider_request"}
+{"callId":16,"model":"google/gemini-3.5-flash","usage":{"input":2620,"output":61,"cacheRead":14043,"cacheWrite":0,"reasoning":36,"totalTokens":16724,"cost":{"input":0.00393,"output":0.000549,"cacheRead":0.0021064499999999997,"cacheWrite":0,"total":0.00658545,"totalFromProvider":false}},"latencyMs":2165,"stopReason":"toolUse","timestamp":"2026-12-12T08:08:50.516Z","type":"usage"}
+{"callId":16,"tool":"bash","isTest":false,"failed":false,"durationMs":92,"timestamp":"2026-12-12T08:08:50.609Z","type":"tool_outcome"}
+{"callId":17,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:08:50.609Z","type":"routing_disabled"}
+{"callId":17,"messageCount":34,"fingerprint":"71af216c08e221b874184ae1d271a361e2a2ffb99b424e58b15dbd9028a9ac2e","mutation":"none","timestamp":"2026-12-12T08:08:50.611Z","type":"context"}
+{"callId":17,"provider":"google","waitMs":10739,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:08:50.612Z","type":"rate_limit_wait"}
+{"callId":17,"fingerprint":"208aecf4a9c133bb4f61056d247ac9e018ef4953df779312ecb63d91b24e84bf","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:09:01.365Z","type":"provider_request"}
+{"callId":17,"model":"google/gemini-3.5-flash","usage":{"input":2307,"output":100,"cacheRead":14598,"cacheWrite":0,"reasoning":71,"totalTokens":17005,"cost":{"input":0.0034605,"output":0.0009,"cacheRead":0.0021896999999999997,"cacheWrite":0,"total":0.006550199999999999,"totalFromProvider":false}},"latencyMs":3494,"stopReason":"toolUse","timestamp":"2026-12-12T08:09:04.857Z","type":"usage"}
+{"callId":17,"tool":"bash","isTest":false,"failed":false,"durationMs":97,"timestamp":"2026-12-12T08:09:04.955Z","type":"tool_outcome"}
+{"callId":18,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:09:04.956Z","type":"routing_disabled"}
+{"callId":18,"messageCount":36,"fingerprint":"1f1bdd965e387da6c2544e71c69124fca9cc60d3cbb0b6924df2c7536a894c32","mutation":"none","timestamp":"2026-12-12T08:09:04.957Z","type":"context"}
+{"callId":18,"provider":"google","waitMs":9405,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:09:04.958Z","type":"rate_limit_wait"}
+{"callId":18,"fingerprint":"d3b096fdc03311fb18d3baab08fd32a4da63e6f13509d70efc7cba7c6b4e56d6","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:09:14.376Z","type":"provider_request"}
+{"callId":18,"model":"google/gemini-3.5-flash","usage":{"input":2372,"output":75,"cacheRead":14841,"cacheWrite":0,"reasoning":44,"totalTokens":17288,"cost":{"input":0.003558,"output":0.000675,"cacheRead":0.00222615,"cacheWrite":0,"total":0.00645915,"totalFromProvider":false}},"latencyMs":3130,"stopReason":"toolUse","timestamp":"2026-12-12T08:09:17.505Z","type":"usage"}
+{"callId":18,"tool":"read","isTest":false,"failed":false,"durationMs":7,"timestamp":"2026-12-12T08:09:17.513Z","type":"tool_outcome"}
+{"callId":19,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:09:17.515Z","type":"routing_disabled"}
+{"callId":19,"messageCount":38,"fingerprint":"60d0c1289714b5c8e5b54ae1cecaebfcdf48c7910f1e1b6b90aa8e42bf0f2f76","mutation":"none","timestamp":"2026-12-12T08:09:17.517Z","type":"context"}
+{"callId":19,"provider":"google","waitMs":9856,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:09:17.519Z","type":"rate_limit_wait"}
+{"callId":19,"fingerprint":"c0968ef073ff8491d24ee388f2bd9ea45c7455cccee18bb67452ad7da7be909c","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:09:27.389Z","type":"provider_request"}
+{"callId":19,"model":"google/gemini-3.5-flash","usage":{"input":2652,"output":68,"cacheRead":15150,"cacheWrite":0,"reasoning":38,"totalTokens":17870,"cost":{"input":0.003978,"output":0.000612,"cacheRead":0.0022724999999999998,"cacheWrite":0,"total":0.006862499999999999,"totalFromProvider":false}},"latencyMs":3739,"stopReason":"toolUse","timestamp":"2026-12-12T08:09:31.125Z","type":"usage"}
+{"callId":19,"tool":"read","isTest":false,"failed":false,"durationMs":3,"timestamp":"2026-12-12T08:09:31.129Z","type":"tool_outcome"}
+{"callId":20,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:09:31.131Z","type":"routing_disabled"}
+{"callId":20,"messageCount":40,"fingerprint":"1bcc6cd00fbc314b9c6b33239daaf9c40fc4592726280c3d2837093f087b21d8","mutation":"none","timestamp":"2026-12-12T08:09:31.133Z","type":"context"}
+{"callId":20,"provider":"google","waitMs":9251,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:09:31.135Z","type":"rate_limit_wait"}
+{"callId":20,"fingerprint":"f0b0eeb3e2daed4ad136a0e5ca445fd05fc3707625be0719f77b3152a3250c46","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:09:40.396Z","type":"provider_request"}
+{"callId":20,"model":"google/gemini-3.5-flash","usage":{"input":2686,"output":84,"cacheRead":15741,"cacheWrite":0,"reasoning":54,"totalTokens":18511,"cost":{"input":0.0040290000000000005,"output":0.000756,"cacheRead":0.00236115,"cacheWrite":0,"total":0.00714615,"totalFromProvider":false}},"latencyMs":2709,"stopReason":"toolUse","timestamp":"2026-12-12T08:09:43.103Z","type":"usage"}
+{"callId":20,"tool":"bash","isTest":false,"failed":false,"durationMs":111,"timestamp":"2026-12-12T08:09:43.214Z","type":"tool_outcome"}
+{"callId":21,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:09:43.215Z","type":"routing_disabled"}
+{"callId":21,"messageCount":42,"fingerprint":"875db6c0cb199bccea3dc0ac4e0deb20cd9ef98e709312c19196837f0dc2c7d1","mutation":"none","timestamp":"2026-12-12T08:09:43.216Z","type":"context"}
+{"callId":21,"provider":"google","waitMs":10178,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:09:43.216Z","type":"rate_limit_wait"}
+{"callId":21,"fingerprint":"34f5bbbfa59aa8f02e514ddd856fb3bfc3bb8d1d954223754f5cde78ff84b630","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:09:53.407Z","type":"provider_request"}
+{"callId":21,"model":"google/gemini-3.5-flash","usage":{"input":2197,"output":59,"cacheRead":16367,"cacheWrite":0,"reasoning":27,"totalTokens":18623,"cost":{"input":0.0032955000000000003,"output":0.000531,"cacheRead":0.00245505,"cacheWrite":0,"total":0.00628155,"totalFromProvider":false}},"latencyMs":2809,"stopReason":"toolUse","timestamp":"2026-12-12T08:09:56.214Z","type":"usage"}
+{"callId":21,"tool":"read","isTest":false,"failed":false,"durationMs":3,"timestamp":"2026-12-12T08:09:56.218Z","type":"tool_outcome"}
+{"callId":22,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:09:56.221Z","type":"routing_disabled"}
+{"callId":22,"messageCount":44,"fingerprint":"e429bccc08b9099bfbbc19b2d7c67ec41c3f47429055baf68e0c1309467a4e94","mutation":"none","timestamp":"2026-12-12T08:09:56.223Z","type":"context"}
+{"callId":22,"provider":"google","waitMs":10180,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:09:56.225Z","type":"rate_limit_wait"}
+{"callId":22,"fingerprint":"3220cdad71791dfe4e2fdc36af9319afd80ff18b1fea84e93aaf5f25cec6f89b","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:10:06.420Z","type":"provider_request"}
+{"callId":22,"model":"google/gemini-3.5-flash","usage":{"input":3702,"output":2054,"cacheRead":16506,"cacheWrite":0,"reasoning":2029,"totalTokens":22262,"cost":{"input":0.005553,"output":0.018486,"cacheRead":0.0024759,"cacheWrite":0,"total":0.026514899999999997,"totalFromProvider":false}},"latencyMs":11613,"stopReason":"toolUse","timestamp":"2026-12-12T08:10:18.030Z","type":"usage"}
+{"callId":22,"tool":"bash","isTest":false,"failed":false,"durationMs":101,"timestamp":"2026-12-12T08:10:18.132Z","type":"tool_outcome"}
+{"callId":23,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:10:18.133Z","type":"routing_disabled"}
+{"callId":23,"messageCount":46,"fingerprint":"a6dc98f6e6477978089a3b75d4e44bc1b942456f727bc327c942d2aa2c068b81","mutation":"none","timestamp":"2026-12-12T08:10:18.134Z","type":"context"}
+{"callId":23,"provider":"google","waitMs":1282,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:10:18.136Z","type":"rate_limit_wait"}
+{"callId":23,"fingerprint":"10deb2eb6f4b5d896e8dcedd79e6bd8c35b3720cf8673a5d9fe8af75fa046ba9","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:10:19.427Z","type":"provider_request"}
+{"callId":23,"model":"google/gemini-3.5-flash","recoverySignal":"increment_failure_counter","timestamp":"2026-12-12T08:10:20.275Z","type":"provider_failure"}
+{"callId":23,"model":"google/gemini-3.5-flash","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"latencyMs":851,"stopReason":"error","timestamp":"2026-12-12T08:10:20.275Z","type":"usage"}
+{"engine":"rules","enabled":false,"calls":23,"switches":0,"modelMix":{"google/gemini-3.5-flash":23},"reportedCostUsd":0.1861851,"pinnedAEstimatedCostUsd":0.41238299999999994,"cacheHitRate":0.6767015072454403,"timestamp":"2026-12-12T08:10:20.284Z","type":"receipt"}

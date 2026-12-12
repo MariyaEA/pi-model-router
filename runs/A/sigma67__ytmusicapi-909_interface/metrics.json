@@ -1,0 +1,39 @@
+{
+  "config": "A",
+  "task": "sigma67__ytmusicapi-909_interface",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "total": 0
+  },
+  "latencies": [
+    2270
+  ],
+  "switches": 0,
+  "provider_failures": 1,
+  "receipt": {
+    "engine": "rules",
+    "enabled": false,
+    "calls": 1,
+    "switches": 0,
+    "modelMix": {
+      "google/gemini-3.5-flash": 1
+    },
+    "reportedCostUsd": 0,
+    "pinnedAEstimatedCostUsd": 0,
+    "cacheHitRate": null,
+    "timestamp": "2026-12-12T08:12:28.509Z",
+    "type": "receipt"
+  },
+  "seconds": 33.644601
+}

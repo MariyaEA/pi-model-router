@@ -1,0 +1,26 @@
+{
+  "config": "B",
+  "task": "pyinfra-dev__pyinfra-1679_interface",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 827,
+    "output": 251,
+    "cacheRead": 1024,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0.00014059,
+    "output": 9.036e-05,
+    "cacheRead": 9.216e-05,
+    "cacheWrite": 0,
+    "total": 0.00032311
+  },
+  "latencies": [
+    1084
+  ],
+  "switches": null,
+  "provider_failures": 0,
+  "receipt": {},
+  "seconds": 3017.064034
+}

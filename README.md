@@ -25,3 +25,13 @@ three scenarios are failures a routing plugin can cause:
    drift from the bill.
 
 The plugin itself (policy file, engines, traces, `/route`) is added for the final submission.
+
+## Final evaluation and reproducibility
+
+Pinned agent: Pi 1.8.0 (`@earendil-works/pi-coding-agent`). Benchmark runner: Harbor 0.28.0. Install project dependencies with `npm ci`; run core tests with `npm test`. The official runner requires Docker, Harbor, the architecture-specific Pi runtime archives in `.local-runtime/`, and authorized Gemini/Groq API keys supplied through the environment. Never commit credentials.
+
+Run `CONCURRENCY=1 bash scripts/run-benchmarks.sh all` from the repository root after preparing the runtime archives and official images. The runner selects the five tasks listed in `HELDOUT.md`. A, B and Best are evaluated separately. `artifacts/evaluated-commit.txt` records the frozen implementation commit if the freeze procedure completed.
+
+Interactive extension: `pi --extension "$PWD/extensions/router.ts"`. `/route` displays routing information; `/route off` disables automatic routing. See `DESIGN.md`, `POLICY.md`, `KNOWN_GAPS.md`, `FAILURES.md`, `CLAIMS.md`, `PREDICTIONS.md` and `MEMO.md`.
+
+Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluation infrastructure and tasks. The project adds the routing extension, policy, engines, economics, state and observability logic. Review original setup instructions and credits above for completeness.

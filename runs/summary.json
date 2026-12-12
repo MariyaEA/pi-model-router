@@ -1,0 +1,610 @@
+[
+  {
+    "config": "A",
+    "task": "nesquena__hermes-webui-330_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1152
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T08:12:57.903Z",
+      "type": "receipt"
+    },
+    "seconds": 29.824235
+  },
+  {
+    "config": "A",
+    "task": "pyinfra-dev__pyinfra-1679_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1096
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T08:11:54.926Z",
+      "type": "receipt"
+    },
+    "seconds": 32.005205
+  },
+  {
+    "config": "A",
+    "task": "copier-org__copier-2646",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 80050,
+      "output": 4553,
+      "cacheRead": 167554,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0.120075,
+      "output": 0.040977,
+      "cacheRead": 0.025133099999999995,
+      "cacheWrite": 0,
+      "total": 0.1861851
+    },
+    "latencies": [
+      15382,
+      2018,
+      2705,
+      2416,
+      3743,
+      15609,
+      2110,
+      3039,
+      3039,
+      3571,
+      4922,
+      5352,
+      4099,
+      3560,
+      4469,
+      2165,
+      3494,
+      3130,
+      3739,
+      2709,
+      2809,
+      11613,
+      851
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 23,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 23
+      },
+      "reportedCostUsd": 0.1861851,
+      "pinnedAEstimatedCostUsd": 0.41238299999999994,
+      "cacheHitRate": 0.6767015072454403,
+      "timestamp": "2026-12-12T08:10:20.284Z",
+      "type": "receipt"
+    },
+    "seconds": 359.073922
+  },
+  {
+    "config": "A",
+    "task": "olofk__fusesoc-776_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1660
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T08:11:15.808Z",
+      "type": "receipt"
+    },
+    "seconds": 37.444947
+  },
+  {
+    "config": "A",
+    "task": "sigma67__ytmusicapi-909_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      2270
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T08:12:28.509Z",
+      "type": "receipt"
+    },
+    "seconds": 33.644601
+  },
+  {
+    "config": "B",
+    "task": "nesquena__hermes-webui-330_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 21461,
+      "output": 271,
+      "cacheRead": 2304,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0.0036483699999999997,
+      "output": 9.756e-05,
+      "cacheRead": 0.00020736,
+      "cacheWrite": 0,
+      "total": 0.00395329
+    },
+    "latencies": [
+      842,
+      555,
+      640,
+      728,
+      980,
+      911,
+      951,
+      514
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 8,
+      "switches": 0,
+      "modelMix": {
+        "groq/openai/gpt-oss-20b": 8
+      },
+      "reportedCostUsd": 0.00395329,
+      "pinnedAEstimatedCostUsd": 0.0380865,
+      "cacheHitRate": 0.09694929518199032,
+      "timestamp": "2026-12-12T09:20:19.287Z",
+      "type": "receipt"
+    },
+    "seconds": 475.289278
+  },
+  {
+    "config": "B",
+    "task": "pyinfra-dev__pyinfra-1679_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 827,
+      "output": 251,
+      "cacheRead": 1024,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0.00014059,
+      "output": 9.036e-05,
+      "cacheRead": 9.216e-05,
+      "cacheWrite": 0,
+      "total": 0.00032311
+    },
+    "latencies": [
+      1084
+    ],
+    "switches": null,
+    "provider_failures": 0,
+    "receipt": {},
+    "seconds": 3017.064034
+  },
+  {
+    "config": "B",
+    "task": "copier-org__copier-2646",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      875
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "groq/openai/gpt-oss-20b": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T08:13:21.093Z",
+      "type": "receipt"
+    },
+    "seconds": 43.628938
+  },
+  {
+    "config": "B",
+    "task": "olofk__fusesoc-776_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 9753,
+      "output": 149,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0.0016580100000000001,
+      "output": 5.3639999999999995e-05,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0.0017116499999999999
+    },
+    "latencies": [
+      927,
+      1559,
+      913,
+      691
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 4,
+      "switches": 0,
+      "modelMix": {
+        "groq/openai/gpt-oss-20b": 4
+      },
+      "reportedCostUsd": 0.0017116499999999999,
+      "pinnedAEstimatedCostUsd": 0.0159705,
+      "cacheHitRate": 0,
+      "timestamp": "2026-12-12T08:17:20.166Z",
+      "type": "receipt"
+    },
+    "seconds": 222.385576
+  },
+  {
+    "config": "B",
+    "task": "sigma67__ytmusicapi-909_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 15397,
+      "output": 164,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0.00261749,
+      "output": 5.903999999999999e-05,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0.0026765300000000003
+    },
+    "latencies": [
+      802,
+      608,
+      822,
+      1177,
+      470
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": false,
+      "calls": 5,
+      "switches": 0,
+      "modelMix": {
+        "groq/openai/gpt-oss-20b": 5
+      },
+      "reportedCostUsd": 0.0026765300000000003,
+      "pinnedAEstimatedCostUsd": 0.024571499999999996,
+      "cacheHitRate": 0,
+      "timestamp": "2026-12-12T09:12:24.510Z",
+      "type": "receipt"
+    },
+    "seconds": 279.56384
+  },
+  {
+    "config": "Best",
+    "task": "nesquena__hermes-webui-330_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1362
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": true,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T09:22:37.446Z",
+      "type": "receipt"
+    },
+    "seconds": 20.414343
+  },
+  {
+    "config": "Best",
+    "task": "pyinfra-dev__pyinfra-1679_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1642
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": true,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T09:21:56.981Z",
+      "type": "receipt"
+    },
+    "seconds": 20.561547
+  },
+  {
+    "config": "Best",
+    "task": "copier-org__copier-2646",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1394
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": true,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T09:20:43.396Z",
+      "type": "receipt"
+    },
+    "seconds": 45.369683
+  },
+  {
+    "config": "Best",
+    "task": "olofk__fusesoc-776_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1452
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": true,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T09:21:29.039Z",
+      "type": "receipt"
+    },
+    "seconds": 27.845979
+  },
+  {
+    "config": "Best",
+    "task": "sigma67__ytmusicapi-909_interface",
+    "reward": 0.0,
+    "trace": true,
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+    },
+    "latencies": [
+      1921
+    ],
+    "switches": 0,
+    "provider_failures": 1,
+    "receipt": {
+      "engine": "rules",
+      "enabled": true,
+      "calls": 1,
+      "switches": 0,
+      "modelMix": {
+        "google/gemini-3.5-flash": 1
+      },
+      "reportedCostUsd": 0,
+      "pinnedAEstimatedCostUsd": 0,
+      "cacheHitRate": null,
+      "timestamp": "2026-12-12T09:22:17.566Z",
+      "type": "receipt"
+    },
+    "seconds": 20.564499
+  }
+]

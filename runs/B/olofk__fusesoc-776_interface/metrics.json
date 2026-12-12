@@ -1,0 +1,42 @@
+{
+  "config": "B",
+  "task": "olofk__fusesoc-776_interface",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 9753,
+    "output": 149,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0.0016580100000000001,
+    "output": 5.3639999999999995e-05,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "total": 0.0017116499999999999
+  },
+  "latencies": [
+    927,
+    1559,
+    913,
+    691
+  ],
+  "switches": 0,
+  "provider_failures": 1,
+  "receipt": {
+    "engine": "rules",
+    "enabled": false,
+    "calls": 4,
+    "switches": 0,
+    "modelMix": {
+      "groq/openai/gpt-oss-20b": 4
+    },
+    "reportedCostUsd": 0.0017116499999999999,
+    "pinnedAEstimatedCostUsd": 0.0159705,
+    "cacheHitRate": 0,
+    "timestamp": "2026-12-12T08:17:20.166Z",
+    "type": "receipt"
+  },
+  "seconds": 222.385576
+}

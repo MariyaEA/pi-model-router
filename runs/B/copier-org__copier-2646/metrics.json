@@ -1,0 +1,39 @@
+{
+  "config": "B",
+  "task": "copier-org__copier-2646",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "total": 0
+  },
+  "latencies": [
+    875
+  ],
+  "switches": 0,
+  "provider_failures": 1,
+  "receipt": {
+    "engine": "rules",
+    "enabled": false,
+    "calls": 1,
+    "switches": 0,
+    "modelMix": {
+      "groq/openai/gpt-oss-20b": 1
+    },
+    "reportedCostUsd": 0,
+    "pinnedAEstimatedCostUsd": 0,
+    "cacheHitRate": null,
+    "timestamp": "2026-12-12T08:13:21.093Z",
+    "type": "receipt"
+  },
+  "seconds": 43.628938
+}

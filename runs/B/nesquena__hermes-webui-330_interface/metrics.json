@@ -1,0 +1,46 @@
+{
+  "config": "B",
+  "task": "nesquena__hermes-webui-330_interface",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 21461,
+    "output": 271,
+    "cacheRead": 2304,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0.0036483699999999997,
+    "output": 9.756e-05,
+    "cacheRead": 0.00020736,
+    "cacheWrite": 0,
+    "total": 0.00395329
+  },
+  "latencies": [
+    842,
+    555,
+    640,
+    728,
+    980,
+    911,
+    951,
+    514
+  ],
+  "switches": 0,
+  "provider_failures": 1,
+  "receipt": {
+    "engine": "rules",
+    "enabled": false,
+    "calls": 8,
+    "switches": 0,
+    "modelMix": {
+      "groq/openai/gpt-oss-20b": 8
+    },
+    "reportedCostUsd": 0.00395329,
+    "pinnedAEstimatedCostUsd": 0.0380865,
+    "cacheHitRate": 0.09694929518199032,
+    "timestamp": "2026-12-12T09:20:19.287Z",
+    "type": "receipt"
+  },
+  "seconds": 475.289278
+}

@@ -1,0 +1,43 @@
+{
+  "config": "B",
+  "task": "sigma67__ytmusicapi-909_interface",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 15397,
+    "output": 164,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0.00261749,
+    "output": 5.903999999999999e-05,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "total": 0.0026765300000000003
+  },
+  "latencies": [
+    802,
+    608,
+    822,
+    1177,
+    470
+  ],
+  "switches": 0,
+  "provider_failures": 1,
+  "receipt": {
+    "engine": "rules",
+    "enabled": false,
+    "calls": 5,
+    "switches": 0,
+    "modelMix": {
+      "groq/openai/gpt-oss-20b": 5
+    },
+    "reportedCostUsd": 0.0026765300000000003,
+    "pinnedAEstimatedCostUsd": 0.024571499999999996,
+    "cacheHitRate": 0,
+    "timestamp": "2026-12-12T09:12:24.510Z",
+    "type": "receipt"
+  },
+  "seconds": 279.56384
+}

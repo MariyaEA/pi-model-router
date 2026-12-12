@@ -1,0 +1,25 @@
+{"engine":"rules","enabled":false,"timestamp":"2026-12-12T08:14:04.301Z","type":"session_start"}
+{"callId":1,"model":"groq/openai/gpt-oss-20b","timestamp":"2026-12-12T08:14:04.308Z","type":"routing_disabled"}
+{"callId":1,"messageCount":2,"fingerprint":"78fe7e73162ae9230323ce1c1678d1f505f8ba9dab878c9bde5ac76ff1d6ca03","mutation":"none","timestamp":"2026-12-12T08:14:04.312Z","type":"context"}
+{"callId":1,"fingerprint":"1a8336e087d5645891483683364052938278ff7749aed601e308b53311ccbe76","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:14:04.332Z","type":"provider_request"}
+{"callId":1,"model":"groq/openai/gpt-oss-20b","usage":{"input":1465,"output":44,"cacheRead":0,"cacheWrite":0,"reasoning":21,"totalTokens":1509,"cost":{"input":0.00024905,"output":0.00001584,"cacheRead":0,"cacheWrite":0,"total":0.00026489,"totalFromProvider":false}},"latencyMs":927,"stopReason":"toolUse","timestamp":"2026-12-12T08:14:05.259Z","type":"usage"}
+{"callId":1,"tool":"bash","isTest":false,"failed":false,"durationMs":41,"timestamp":"2026-12-12T08:14:05.304Z","type":"tool_outcome"}
+{"callId":2,"model":"groq/openai/gpt-oss-20b","timestamp":"2026-12-12T08:14:05.305Z","type":"routing_disabled"}
+{"callId":2,"messageCount":4,"fingerprint":"5dae11e983e6bdbe50395143e60b9809a735d5fec5c50d9a63c2aaf721dd4fad","mutation":"none","timestamp":"2026-12-12T08:14:05.306Z","type":"context"}
+{"callId":2,"provider":"groq","waitMs":64025,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:14:05.307Z","type":"rate_limit_wait"}
+{"callId":2,"fingerprint":"3282ce3cdde427c65e804f070bddbbf9995180beacd44bfbe4558d1425caabae","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:15:09.346Z","type":"provider_request"}
+{"callId":2,"model":"groq/openai/gpt-oss-20b","usage":{"input":3465,"output":45,"cacheRead":0,"cacheWrite":0,"reasoning":32,"totalTokens":3510,"cost":{"input":0.00058905,"output":0.0000162,"cacheRead":0,"cacheWrite":0,"total":0.00060525,"totalFromProvider":false}},"latencyMs":1559,"stopReason":"toolUse","timestamp":"2026-12-12T08:15:10.902Z","type":"usage"}
+{"callId":2,"tool":"read","isTest":false,"failed":false,"durationMs":10,"timestamp":"2026-12-12T08:15:10.915Z","type":"tool_outcome"}
+{"callId":3,"model":"groq/openai/gpt-oss-20b","timestamp":"2026-12-12T08:15:10.918Z","type":"routing_disabled"}
+{"callId":3,"messageCount":6,"fingerprint":"696865abedf0b65686b0d08816928a811629b2d87f49e1efd38a123523230edf","mutation":"none","timestamp":"2026-12-12T08:15:10.919Z","type":"context"}
+{"callId":3,"provider":"groq","waitMs":63420,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:15:10.923Z","type":"rate_limit_wait"}
+{"callId":3,"fingerprint":"3c6561384175d18078819d441b28372f08164098d0f1d09252aa2c4e83cdfcca","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:16:14.391Z","type":"provider_request"}
+{"callId":3,"model":"groq/openai/gpt-oss-20b","usage":{"input":4823,"output":60,"cacheRead":0,"cacheWrite":0,"reasoning":48,"totalTokens":4883,"cost":{"input":0.0008199100000000001,"output":0.000021599999999999996,"cacheRead":0,"cacheWrite":0,"total":0.0008415100000000001,"totalFromProvider":false}},"latencyMs":913,"stopReason":"toolUse","timestamp":"2026-12-12T08:16:15.303Z","type":"usage"}
+{"callId":3,"tool":"read","isTest":false,"failed":false,"durationMs":4,"timestamp":"2026-12-12T08:16:15.312Z","type":"tool_outcome"}
+{"callId":4,"model":"groq/openai/gpt-oss-20b","timestamp":"2026-12-12T08:16:15.315Z","type":"routing_disabled"}
+{"callId":4,"messageCount":8,"fingerprint":"4aadd17145d84f7989a756beae4d24c7b31b22c2e52d33c013c18343ae442acf","mutation":"none","timestamp":"2026-12-12T08:16:15.316Z","type":"context"}
+{"callId":4,"provider":"groq","waitMs":64072,"reason":"Free-tier request pacing","timestamp":"2026-12-12T08:16:15.318Z","type":"rate_limit_wait"}
+{"callId":4,"fingerprint":"094e34cec508252ff910becb6096438333d64b6acb3197100e6c3b3c3166bdc9","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:17:19.459Z","type":"provider_request"}
+{"callId":4,"model":"groq/openai/gpt-oss-20b","recoverySignal":"increment_failure_counter","timestamp":"2026-12-12T08:17:20.149Z","type":"provider_failure"}
+{"callId":4,"model":"groq/openai/gpt-oss-20b","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"latencyMs":691,"stopReason":"error","timestamp":"2026-12-12T08:17:20.150Z","type":"usage"}
+{"engine":"rules","enabled":false,"calls":4,"switches":0,"modelMix":{"groq/openai/gpt-oss-20b":4},"reportedCostUsd":0.0017116499999999999,"pinnedAEstimatedCostUsd":0.0159705,"cacheHitRate":0,"timestamp":"2026-12-12T08:17:20.166Z","type":"receipt"}

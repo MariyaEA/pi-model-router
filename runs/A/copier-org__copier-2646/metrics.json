@@ -1,0 +1,61 @@
+{
+  "config": "A",
+  "task": "copier-org__copier-2646",
+  "reward": 0.0,
+  "trace": true,
+  "usage": {
+    "input": 80050,
+    "output": 4553,
+    "cacheRead": 167554,
+    "cacheWrite": 0
+  },
+  "cost": {
+    "input": 0.120075,
+    "output": 0.040977,
+    "cacheRead": 0.025133099999999995,
+    "cacheWrite": 0,
+    "total": 0.1861851
+  },
+  "latencies": [
+    15382,
+    2018,
+    2705,
+    2416,
+    3743,
+    15609,
+    2110,
+    3039,
+    3039,
+    3571,
+    4922,
+    5352,
+    4099,
+    3560,
+    4469,
+    2165,
+    3494,
+    3130,
+    3739,
+    2709,
+    2809,
+    11613,
+    851
+  ],
+  "switches": 0,
+  "provider_failures": 1,
+  "receipt": {
+    "engine": "rules",
+    "enabled": false,
+    "calls": 23,
+    "switches": 0,
+    "modelMix": {
+      "google/gemini-3.5-flash": 23
+    },
+    "reportedCostUsd": 0.1861851,
+    "pinnedAEstimatedCostUsd": 0.41238299999999994,
+    "cacheHitRate": 0.6767015072454403,
+    "timestamp": "2026-12-12T08:10:20.284Z",
+    "type": "receipt"
+  },
+  "seconds": 359.073922
+}

@@ -1,0 +1,7 @@
+{"engine":"rules","enabled":false,"timestamp":"2026-12-12T08:12:56.705Z","type":"session_start"}
+{"callId":1,"model":"google/gemini-3.5-flash","timestamp":"2026-12-12T08:12:56.710Z","type":"routing_disabled"}
+{"callId":1,"messageCount":2,"fingerprint":"774296b013844c8b2ad2d74d49777df1d90b772ef83361c9e9b7bfd25b70e6ea","mutation":"none","timestamp":"2026-12-12T08:12:56.714Z","type":"context"}
+{"callId":1,"fingerprint":"f0305ff92833b4f50d6b9d7b9e0f1a6c2829581a87e52abc405ea741b1d7c340","mutation":"none","blockedDecision":false,"timestamp":"2026-12-12T08:12:56.740Z","type":"provider_request"}
+{"callId":1,"model":"google/gemini-3.5-flash","recoverySignal":"increment_failure_counter","timestamp":"2026-12-12T08:12:57.891Z","type":"provider_failure"}
+{"callId":1,"model":"google/gemini-3.5-flash","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"latencyMs":1152,"stopReason":"error","timestamp":"2026-12-12T08:12:57.892Z","type":"usage"}
+{"engine":"rules","enabled":false,"calls":1,"switches":0,"modelMix":{"google/gemini-3.5-flash":1},"reportedCostUsd":0,"pinnedAEstimatedCostUsd":0,"cacheHitRate":null,"timestamp":"2026-12-12T08:12:57.903Z","type":"receipt"}
