@@ -45,6 +45,7 @@ export interface PolicyDecision {
   recommendation: EngineRecommendation;
   appliedRules: string[];
   switchAllowed: boolean;
+  requiresModelChange: boolean;
   blocked: boolean;
   reason: string;
 }

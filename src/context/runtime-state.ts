@@ -14,10 +14,10 @@ export class RuntimeState {
   private freshSubtask = false;
   private costUsd = 0;
 
-  recordPath(path: string): void {
-    if (path.trim()) {
-      this.paths.add(path);
-    }
+  recordPath(path: string): boolean {
+    if (!path.trim() || this.paths.has(path)) return false;
+    this.paths.add(path);
+    return true;
   }
 
   recordToolResult(
@@ -52,29 +52,37 @@ export class RuntimeState {
   ): void {
     if (
       !Number.isFinite(prefixTokens) ||
-      prefixTokens < 0 ||
-      !Number.isFinite(costUsd) ||
-      costUsd < 0
+      prefixTokens < 0
     ) {
       throw new Error("Invalid provider usage");
     }
 
+    this.recordCost(costUsd);
     this.prefixTokens = prefixTokens;
-    this.costUsd += costUsd;
     this.lastCallAt = timestamp;
     this.compacted = false;
     this.freshSubtask = false;
   }
 
-  recordCompaction(): void {
+  recordCost(costUsd: number): void {
+    if (!Number.isFinite(this.costUsd + costUsd) || costUsd < 0) {
+      throw new Error("Invalid provider cost");
+    }
+    this.costUsd += costUsd;
+  }
+
+  invalidatePrefix(): void {
     this.prefixTokens = 0;
     this.lastCallAt = null;
+  }
+
+  recordCompaction(): void {
+    this.invalidatePrefix();
     this.compacted = true;
   }
 
   recordFreshSubtask(): void {
-    this.prefixTokens = 0;
-    this.lastCallAt = null;
+    this.invalidatePrefix();
     this.freshSubtask = true;
     this.toolFailures = 0;
     this.testFailures = 0;

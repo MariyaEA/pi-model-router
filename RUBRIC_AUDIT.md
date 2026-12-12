@@ -1,0 +1,90 @@
+# Rubric evidence audit
+
+This audit maps the submission to two rubric versions. It assigns **no score**: Parrot grades from the repository and an interview.
+
+**Sources:**
+
+- **Final rubric:** "TRP2 Week 1 Final: Codebase Submission and Rubric". It has 8 rows, each scoring 1, 3 or 5.
+  - Switch economics 15%, Policy and engines 15%, Context integrity 10%, Results integrity 20%, Failure prediction 10%, Calibrated claims 15%, Explanation 10%, Ownership 5%.
+  - It also lists 11 deliverables.
+- **Earlier internal six-category audit:** Switch economics 15, Policy and engines 15, Context integrity 10, Results integrity 25, Calibrated claims and predictions 25, Explanation and controls 10.
+- **Brief:** "TRP2 Week 1: The Routed Harness".
+- **Not in the repository:** the rubric and brief documents themselves.
+
+Neither rubric version is treated as replacing the other. Each requirement below is held to both.
+
+**Status key:**
+
+- **Verified:** the requirement is met, and the evidence is in the repository.
+- **Partial:** some of the requirement is met; the rest is missing or weaker.
+- **Unresolved:** it can't be met with the evidence available.
+
+## Gates and caps
+
+| Gate (final rubric) | Status | Basis |
+|---|---|---|
+| A number with no run file or trace behind it scores 0; a fabricated number disqualifies | Addressed | Unpreserved probe timings were removed. Both cited smokes are now preserved under `evidence/`, with traces and rewards byte-identical to the run artifacts. Quota figures are labelled as trace counts. |
+| RESULTS.md missing an ID or arm, or reporting another task, scores 1 | Addressed | All 5 IDs × A/B/Best are in one primary table, and recovery results are excluded ([RESULTS.md](RESULTS.md)). |
+| An undisclosed gap found by grading caps every row at 3 | Addressed as far as known | [KNOWN_GAPS.md](KNOWN_GAPS.md) separates current limitations from historical ones. It discloses:<br>• policy 1.0.0 vs 2.4.0;<br>• the recovery-routing configuration not yet run live;<br>• earlier recovery traces that rewrote the request;<br>• no held-out switch;<br>• the readings of prediction outcomes;<br>• the fixed task list;<br>• `pi install` not run;<br>• the local page-count render;<br>• OpenRouter quota accounting. |
+| Context integrity scores 1 if the plugin rewrites the request outside sub-tasks | Addressed in code, with residual risk | The current code never returns a replacement payload. Recovery routing comes from Pi `models.json` `compat.openRouterRouting` and is only verified. Tests: "sends OpenRouter zero-price routing from Pi model configuration without rewriting the request" and "fails closed instead of repairing…". All 102 frozen held-out context records show `mutation: "none"`. **Residual risk:** the non-official recovery traces at `dc37616` show `recovery_price_guard`. A grader reading those could still apply the cap. They are disclosed as historical. |
+| An interview answer contradicting the code or traces takes the lower score | Process risk | The frozen decisions came from policy 1.0.0 code (`git show 000e4fe:…`). Answers must say which version they describe. |
+
+## Deliverables (final rubric)
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| 1 | One install command into pinned Pi; one Harbor command on a list of task IDs; Pi/Harbor versions and adapter; fork credit | Partial | [README.md](README.md#setup-and-submission-facts):<br>• `npm ci && node_modules/.bin/pi --extension …` is tested; `pi install` was inspected but not run.<br>• The runner takes the fixed held-out list, not arbitrary IDs.<br>• The adapter is `benchmarks.harbor_adapter:RoutedPi`. Nothing is forked. |
+| 2 | Policy: models, ceiling, latency, floors, step-up/down/no-switch, version, readable | Verified (readability is a judgement) | [POLICY.md](POLICY.md): plain-language summary, a rule table with what, why and where, the version history. Also [src/policy/config.ts](src/policy/config.ts) and [src/model-pools.json](src/model-pools.json). |
+| 3 | DESIGN ≤ 2 pages: engines and interface, levels and context, switch cost, losses, compaction, next-call effect and its test | Verified locally | [DESIGN.md](DESIGN.md) renders to 2 pages on Letter and A4 (`bash scripts/check-design-pages.sh`: pandoc and headless Chrome, 11 pt, 0.75 in margins). The grader's renderer may differ. |
+| 4 | HELDOUT.md unchanged | Verified | Byte-identical to `000e4fe` |
+| 5 | runs/ for A, B and Best on every ID, with reward, reported usage and the Best receipt | Partial | [runs/](runs/) has all 15. B pyinfra has no receipt because of an agent timeout. |
+| 6 | traces/: one JSONL per Best decision with inputs, output, rule, estimates, usage and outcome | Verified | [traces/decisions/](traces/decisions/): 5 records. The applied-rule list is empty because no rule fired. |
+| 7 | RESULTS: one table with the brief's figures | Verified | Primary table: pass, cost split (cached / uncached / output), cache hit, median call latency, wall-clock, switches, and cost per pass (N/A) |
+| 8 | PREDICTIONS committed before the first held-out run | Verified | Last changed in `33128e4` (2026-12-09 18:41 UTC), before `000e4fe` and the held-out runs. The hash is checked by `score-predictions.py`. |
+| 9 | FAILURES: every plugin failure, matched where one fits | Verified | [FAILURES.md](FAILURES.md): F02→P3. All other entries are explicitly unmatched. |
+| 10 | CLAIMS with confidence and file; KNOWN_GAPS with every known gap | Verified | [CLAIMS.md](CLAIMS.md) has a confidence column and evidence for each claim; see also [KNOWN_GAPS.md](KNOWN_GAPS.md). |
+| 11 | MEMO: one page, to the VP, recommendation first, saved/cost, what an engineer sees, off-switch | Verified | [MEMO.md](MEMO.md), 362 words |
+
+## Scored rows: crosswalk and status
+
+| Final row (weight) | Earlier category (weight) | Requirement | Status | Evidence | What limits it |
+|---|---|---|---|---|---|
+| Switch economics (15%) | Switch economics (15) | Estimates logged before each decision, following prefix, cache state and prices | Verified | `estimateSwitch` (`src/economics/estimator.ts`). Best decision records hold the stay/switch estimates, e.g. 562 × $1.50/M + 1,000 × $9.00/M = $0.009843. | — |
+| | | Estimates against reported usage, drift explained | Partial | Tuning call 5: −$0.0003489 from volume, −$0.00008192 from cache (`scripts/switch-evidence.py`) | No held-out switch, and all 5 held-out Best calls errored with no usage |
+| | | With numbers, when a switch pays | Verified (synthetic) | DESIGN example: warm stay $0.016050 vs cold switch $0.017053; with the TTL reached, $0.151050 vs $0.017053 | TTL unmeasured, so live stays are priced cold |
+| Policy and engines (15%) | Policy and engines (15) | Two engines, one interface, swappable without a policy change | Verified | `DecisionEngine` (`src/types.ts`), `createEngine`, `ROUTER_ENGINE` | — |
+| | | Floors applied after the engine | Verified | `RoutingCoordinator.decide` → `enforcePolicy`; "enforces the same protected floor with the %s engine" | The floor was never exercised live |
+| | | Every POLICY rule matches the code, and vice versa | Verified for 2.4.0 | [POLICY.md](POLICY.md) rule table, version history and the appendix code/test map | The frozen traces came from 1.0.0. The offline replay under 2.4.0 reproduces the same five stays. |
+| Context integrity (10%) | Context integrity (10) | What a switch loses, by switch point | Verified | DESIGN "What a switch preserves and loses": thinking blocks, signatures, tool-ID normalization, prefix and provider cache | — |
+| | | Shown in a trace | Partial | Tuning trace `evidence/harbor-smoke/successful-switch.jsonl`; `switch_context` records in tests | No held-out switch trace |
+| | | Compaction treated as a cache reset | Verified (controlled) | "performs Pi compaction and keeps cold context…" | No live compaction |
+| | | Request not rewritten outside sub-tasks | Verified (current code and frozen runs) | `before_provider_request` only verifies; frozen runs show `mutation: "none"` | The historical recovery traces at `dc37616` still show the old rewrite (see gates) |
+| | | The zero-price routing fails closed on unsafe values | Verified | `openRouterRoutingSatisfies` accepts only the number 0, and a malformed requirement fails. `tests/unit/models.test.ts` covers booleans, whitespace and numeric strings, arrays, objects, bigint, NaN and Infinity. The live Pi tests show a missing, fallback-permitting or nonzero configuration is blocked before transport. | Not run live |
+| | | The configuration reaches the directory Pi actually reads | Verified offline | The adapter test runs the generated command under a temporary HOME. Harbor 0.28.0 `pi.py:495-507` isolates the config directory only for custom endpoints or MCP servers, and recovery uses neither. | No live Harbor run since the change |
+| Results integrity (20%) | Results integrity (25) | Every figure matches runs, IDs and arms | Verified | `audit-results.py --verify`; the primary table is generated from the same report | — |
+| | | Says plainly where Best did worse than A | Verified | RESULTS: Best was worse than A on 0 of 5 pairs, and all 5 tied at 0 | No pass, so no quality comparison |
+| | | Missing and partial observations | Verified | ᵖ marks partial data; N/A is kept, never 0 | — |
+| | | Cost per pass | Unresolved | 0 passes in every arm, so it's undefined | Needs passing held-out runs |
+| | | Where Best did worse than A, beyond reward | Verified | RESULTS "Where Best did worse than A": copier had 22 successful calls and tool steps under A and 0 under Best; Best has no cache evidence | — |
+| | | The arm checker can't pass incomplete or contaminated arms | Verified | `scripts/test_check_harbor_arm.py` (11 tests); `test_official_results_exclude_recovery_evidence` | — |
+| Failure prediction (10%) | Calibrated claims and predictions (25, shared) | Brier of PREDICTIONS against FAILURES | Verified | 0.1104667 under the committed definition; 0.1438 with narrow P3; the evidence-coverage reading is also reported | A 0 means no documented event, not proof of absence |
+| | | Misses explained | Verified | [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md) "Why P1 and P2 did not happen" | P1's floor was never exercised |
+| Calibrated claims (15%) | (shared, above) | Every claim at its stated confidence | Verified | CLAIMS confidence column | The C5–C8 and recovery claims go beyond the held-out runs. They are labelled as test-only or supplementary, but a strict grader may still count them. |
+| | | Where the weakest claim is weak | Verified | Each claim has a Limit column | — |
+| Explanation (10%) | Explanation and controls (10) | Five drawn Best decisions explained: which model ran, why, and what staying versus switching would cost | Verified | RESULTS "Five Best decisions": Gemini; rules engine with no step-up or step-down signal; stay at $0.009843–$0.0106215; Groq counterfactual at $0.00045554–$0.00054377 from the replay | The decisions come from 1.0.0 code. The switch figure is a labelled counterfactual. |
+| | | `/route` output and receipts against the code | Verified | `receipt()` in `extensions/router.ts`: model mix, cost, cache hit rate, labelled pinned-A estimate | — |
+| | | Memo recommendation matches the results | Verified | MEMO: keep it experimental and don't adopt | — |
+| Ownership (5%) | (none) | Finding with evidence | Verified | [README.md](README.md#ownership-findings): five findings, each with evidence | — |
+
+## Still unresolved (needs quota, authorization or new runs)
+
+- **A held-out Best run with a successful switch.** Without it, switch estimates can't be checked against reported usage, and there is no held-out switch-point trace.
+- **Any held-out pass.** Until one exists, cost per pass and quality preservation stay undefined.
+- **Measurements:** measured cache TTL, paid price ratios and invoice reconciliation.
+- **A live run of the current code.** Policy 2.4.0 has not run live on either pool, including the recovery routing configuration, and the recovery diagnostic is incomplete.
+
+All offline work planned in the earlier audit is done:
+
+- recovery routing moved into Pi configuration;
+- the frozen decisions replayed;
+- tests added for the arm checker.

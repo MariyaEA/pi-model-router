@@ -1,0 +1,45 @@
+{
+  "git_head": "198d3eeeb7985501be8cb13627d9a6334092d485",
+  "source_sha256": {
+    "benchmarks/harbor_adapter.py": "ddc427a1ffc18e3cbd65b68c4aad48fc80eb3d91376f8eeacd9f858f7b75a7f3",
+    "benchmarks/heldout.json": "aba63b9526704ffc61f407abbe54d32e4df8c51743dbcfd145ef56536cd54964",
+    "benchmarks/model_pools.py": "66fd9dbb0d92b563d93ebaa4ef7aab6d95bdaed02c009ccf71b475dfb061d618",
+    "extensions/router.ts": "73e18646beba1160785c5fe984a219079388d2372ffd33532654504fac048ea8",
+    "package-lock.json": "5a1cf92e0dcb49d0941376d98156ab4d4527245cdfc4419da8c7a0b20944213f",
+    "scripts/run-benchmarks.sh": "24bb83493954bbd2f13fa15c77f51c0a0c0351327b0d00219bffa23a9aaa36cf",
+    "src/context/integrity.ts": "56b8c5c9cea98d0667a551336a86bbb872d51f59b1d240ed20083c2c77c2128b",
+    "src/context/runtime-state.ts": "776b146a722400c27030146f9256fdda4f29936548ad28f7516bfb1f82fe3e55",
+    "src/context/session-history.ts": "3f346f7085a2b0e09b73349e0df419e841987706598a3b6b68a22b82654d5413",
+    "src/economics/estimator.ts": "5faabe528c3de555cdfc660eef62072e2e59c63373900dc72535c870e634e3dc",
+    "src/economics/forecast.ts": "46d7f59fd411c990318982ab94e98b0f0402b90e99efbea7ec1b5bd94d2cfffb",
+    "src/economics/provider-pricing.ts": "1d2fedff35259598eeeb2a50b213dd1bdacaf7e8761e14609e94575f9c419376",
+    "src/engines/adaptive-engine.ts": "406e40c15e5b7523ba1dd72de364b399b30e65cf6665a911808e47d3730983af",
+    "src/engines/index.ts": "9c7c99764b7ecc3ee03cd4235ecde0adf5d9b9930becfdc834d7748d1ffbe5c5",
+    "src/engines/rules-engine.ts": "bff79d3435845f5aa87c02b475317f354fa527a57314fa633722552e829679d3",
+    "src/model-pools.json": "c8362c6b7e222e88a9264a2d130dd93a50f300f6811a79f99268b5b58756dd51",
+    "src/models.ts": "9cba852217e79cc1bb2c267c845971fe8dddeeb511f4330f3633beb962ef5112",
+    "src/observability/trace.ts": "f511866ab6228d51fe7b8058b83433a3a5fdc9bd6efd222e39ff47cc0b1920b8",
+    "src/policy/config.ts": "945a1b7226f314cbe3c6cad194b6c991e2445be8be6cf930a8e733a05bc87bb8",
+    "src/policy/enforce.ts": "1572be96b62dd3f0cc09e52e784c49115214f5c09a0839e6e4c847cbcb945eaf",
+    "src/routing/coordinator.ts": "badcc66b2a83543a4061780f50d106ee5edf0d60eec6c4cbf98dc6d27338a9ab",
+    "src/routing/turn-deadline.ts": "eb0d30f45575f4fc9251d8c92df27273edeebf587d8b886aa228aaa1e2ce1774",
+    "src/types.ts": "a34df0c4b16cea5518c2bbc0ecd36a90ba0527116fa9d85c61cc312052cd582b"
+  },
+  "pi": "1.8.0",
+  "harbor": "0.28.0",
+  "model_pool": "recovery",
+  "evaluation_kind": "smoke",
+  "official_evaluation_eligible": false,
+  "models": {
+    "frontier": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+    "economy": "nvidia/z-ai/glm-5.3-flash"
+  },
+  "provider_pacing_ms": {
+    "openrouter": 5000,
+    "nvidia": 5000
+  },
+  "cache_ttl_overrides_ms": {
+    "ROUTER_OPENROUTER_CACHE_TTL_MS": null,
+    "ROUTER_NVIDIA_CACHE_TTL_MS": null
+  }
+}

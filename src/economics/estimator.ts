@@ -4,6 +4,7 @@ export interface ModelPricing {
   cacheWritePerMillion: number;
   outputPerMillion: number;
   cacheTtlMs: number;
+  implicitCache?: boolean;
 }
 
 export interface CallEstimate {
@@ -12,6 +13,7 @@ export interface CallEstimate {
   uncachedInputTokens: number;
   outputTokens: number;
   totalUsd: number;
+  componentsUsd?: { cachedRead: number; cacheWrite: number; uncachedInput: number; output: number };
 }
 
 export interface SwitchInput {
@@ -20,6 +22,7 @@ export interface SwitchInput {
   prefixTokens: number;
   newInputTokens: number;
   expectedOutputTokens: number;
+  candidateOutputTokens?: number;
   millisecondsSinceLastCall: number | null;
   compactionOccurred: boolean;
   freshSubtask: boolean;
@@ -50,8 +53,8 @@ export function estimateCall(
   uncachedInputTokens: number,
   outputTokens: number
 ): CallEstimate {
-  for (const [name, value] of Object.entries(pricing)) {
-    validateNonnegative(value, name);
+  for (const [name, value] of Object.entries(pricing).filter(([key]) => key !== "implicitCache")) {
+    validateNonnegative(value as number, name);
   }
 
   const tokens = {
@@ -65,16 +68,18 @@ export function estimateCall(
     validateNonnegative(value, name);
   }
 
-  const totalUsd = (
-    cachedReadTokens * pricing.cachedReadPerMillion +
-    cacheWriteTokens * pricing.cacheWritePerMillion +
-    uncachedInputTokens * pricing.inputPerMillion +
-    outputTokens * pricing.outputPerMillion
-  ) / 1_000_000;
+  const componentsUsd = {
+    cachedRead: cachedReadTokens * pricing.cachedReadPerMillion / 1_000_000,
+    cacheWrite: cacheWriteTokens * pricing.cacheWritePerMillion / 1_000_000,
+    uncachedInput: uncachedInputTokens * pricing.inputPerMillion / 1_000_000,
+    output: outputTokens * pricing.outputPerMillion / 1_000_000,
+  };
+  const totalUsd = Object.values(componentsUsd).reduce((sum, value) => sum + value, 0);
 
   return {
     ...tokens,
     totalUsd,
+    componentsUsd,
   };
 }
 
@@ -104,23 +109,24 @@ export function estimateSwitch(
   const cacheWarm =
     !compactionOccurred &&
     !freshSubtask &&
+    prefixTokens > 0 &&
     millisecondsSinceLastCall !== null &&
     millisecondsSinceLastCall < currentPricing.cacheTtlMs;
 
   const stay = estimateCall(
     currentPricing,
     cacheWarm ? prefixTokens : 0,
-    cacheWarm ? 0 : prefixTokens,
-    newInputTokens,
+    cacheWarm || currentPricing.implicitCache ? 0 : prefixTokens,
+    newInputTokens + (!cacheWarm && currentPricing.implicitCache ? prefixTokens : 0),
     expectedOutputTokens
   );
 
   const switched = estimateCall(
     candidatePricing,
     0,
-    prefixTokens,
-    newInputTokens,
-    expectedOutputTokens
+    candidatePricing.implicitCache ? 0 : prefixTokens,
+    newInputTokens + (candidatePricing.implicitCache ? prefixTokens : 0),
+    input.candidateOutputTokens ?? expectedOutputTokens
   );
 
   const savingsUsd = stay.totalUsd - switched.totalUsd;

@@ -50,3 +50,16 @@ export function buildSubtaskPrompt(
     ...spec.acceptanceCriteria.map(value => `- ${value}`),
   ].join("\n");
 }
+
+export function parseSubtaskSpec(value: unknown): SubtaskSpec {
+  if (!value || typeof value !== "object") throw new Error("Expected a subtask specification object");
+  const { objective, constraints, relevantFiles, acceptanceCriteria } = value as Record<string, unknown>;
+  const strings = (field: unknown): field is string[] =>
+    Array.isArray(field) && field.every(item => typeof item === "string" && item.trim().length > 0);
+  if (typeof objective !== "string" || !objective.trim() ||
+      !strings(constraints) || !strings(relevantFiles) ||
+      !strings(acceptanceCriteria) || !acceptanceCriteria.length) {
+    throw new Error("Subtask requires an objective, constraints, relevant files, and nonempty acceptance criteria");
+  }
+  return { objective, constraints, relevantFiles, acceptanceCriteria };
+}

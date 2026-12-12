@@ -1,0 +1,34 @@
+{
+  "original": {
+    "frontier": {
+      "provider": "google", "id": "gemini-3.5-flash",
+      "credential": "GEMINI_API_KEY", "host": "generativelanguage.googleapis.com",
+      "intervalMs": 13000, "ttlVariable": "ROUTER_GEMINI_CACHE_TTL_MS",
+      "cacheEvidence": "Pi 1.8.0 Google cachedContentTokenCount"
+    },
+    "economy": {
+      "provider": "groq", "id": "openai/gpt-oss-20b",
+      "credential": "GROQ_API_KEY", "host": "api.groq.com",
+      "intervalMs": 65000, "ttlVariable": "ROUTER_GROQ_CACHE_TTL_MS",
+      "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields"
+    }
+  },
+  "recovery": {
+    "frontier": {
+      "provider": "openrouter", "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "credential": "OPENROUTER_API_KEY", "host": "openrouter.ai", "baseUrl": "https://openrouter.ai/api/v1",
+      "intervalMs": 5000, "ttlVariable": "ROUTER_OPENROUTER_CACHE_TTL_MS",
+      "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields; recovery cache behavior unverified",
+      "openRouterRouting": {
+        "allow_fallbacks": false,
+        "max_price": { "prompt": 0, "completion": 0, "image": 0, "audio": 0, "request": 0 }
+      }
+    },
+    "economy": {
+      "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "credential": "NVIDIA_API_KEY", "host": "integrate.api.nvidia.com", "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "intervalMs": 5000, "ttlVariable": "ROUTER_NVIDIA_CACHE_TTL_MS",
+      "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields; recovery cache behavior unverified"
+    }
+  }
+}

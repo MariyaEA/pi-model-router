@@ -1,11 +1,5 @@
-import { ALLOWED_MODELS, modelKey } from "../models.js";
-
 export const POLICY = Object.freeze({
-  version: "1.0.0",
-
-  allowedModels: Object.freeze(
-    ALLOWED_MODELS.map(modelKey)
-  ),
+  version: "2.4.0",
 
   protectedDirectories: Object.freeze([
     "payments",
@@ -16,7 +10,8 @@ export const POLICY = Object.freeze({
 
   sessionCostCeilingUsd: 2,
 
-  targetLatencyMs: 15000,
+  targetLatencyMs: 15_000,
+  minimumResponseMs: 5_000,
 
   minimumDowngradeSuccesses: 3,
 });
