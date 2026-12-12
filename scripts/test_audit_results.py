@@ -1,4 +1,5 @@
 """Synthetic tests and read-only frozen evidence regression for the reporter."""
+import copy
 import json
 from pathlib import Path
 import runpy
@@ -23,7 +24,7 @@ class AuditTests(unittest.TestCase):
         self.assertTrue(all(arm["summary"]["cost_per_pass"] is None for arm in arms.values()))
         self.assertAlmostEqual(arms["A"]["summary"]["cost_usd"]["total"], 0.1861851)
         self.assertEqual(arms["B"]["summary"]["receipt_coverage"], 4)
-        self.assertIsNone(arms["B"]["summary"]["switches"])
+        self.assertEqual(arms["B"]["summary"]["switches"], 0)
         self.assertEqual(arms["B"]["summary"]["agent_timeouts"], 1)
         self.assertEqual(sum(len(row["decisions"]) for row in arms["Best"]["tasks"]), 5)
         self.assertTrue(all(not row["issues"] for arm in arms.values() for row in arm["tasks"]))
@@ -50,23 +51,108 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(per_pass["undefined_reason"], "0 passed tasks")
             self.assertTrue(all(per_pass[key] is None for key in ("cached_input", "uncached_input", "cache_write", "output", "total")))
             self.assertIn("paid prices unverified", summary["pricing_basis"])
-        self.assertIsNone(arms["B"]["summary"]["switches"])  # missing receipt stays N/A, never 0
+        self.assertEqual(arms["B"]["summary"]["switches"], 0)
         self.assertEqual(len([row for arm in arms.values() for row in arm["tasks"]]), 15)
 
-    def test_frozen_markdown_labels_b_usage_bounds_without_bounding_latency(self):
+    def test_frozen_markdown_distinguishes_reconstruction_and_undefined_metrics(self):
         root = audit["ROOT"]
-        table = audit["markdown_table"](audit["report"](root / "runs", root / "traces"))
+        report = audit["report"](root / "runs", root / "traces")
+        table = audit["markdown_table"](report)
         task = next(line for line in table.splitlines() if line.startswith("| B | `pyinfra-"))
         arm = next(line for line in table.splitlines() if line.startswith("| **B**"))
-        for cell in ("≥0.00009216 (≥1,024)", "≥0.00014059 (≥827)", "≥0 (≥0)",
-                     "≥0.00009036 (≥251)", "≥0.00032311", "0.553214 observed", "1084 (1) observed",
-                     "3017.06", "Final count N/A: 1 receipt missing; 0 model changes observed", "1/1 / 0/1"):
+        for cell in ("0.00009216 (1,024)", "0.00014059 (827)", "0 (0)",
+                     "0.00009036 (251)", "0.00032311", "55.3214479%", "1084 / 1084 (n=1)",
+                     "3017.064034", "0 (1 reconstructed)", "1/1 / 0/1"):
             self.assertIn(f" | {cell} |", task)
-        for cell in ("≥0.00806446 (≥47,438)", "**≥0.00866458**", "0.0655557 observed", "842 (19) observed",
-                     "mean 807.586 / median 279.564 per task (sum 4037.932, n=5)", "5/5 / 4/5"):
+        for cell in ("0.00806446 (47,438)", "**0.00866458**", "6.5555687%", "842 / 1559 (n=19)",
+                     "911 / 1559 (n=15)", "mean 807.586333 / median 279.563840 (sum 4037.931666, n=5)",
+                     "5/5 / 4/5"):
             self.assertIn(f" | {cell} |", arm)
-        self.assertNotIn("≥1084", task)
-        self.assertNotIn("≥842", arm)
+        self.assertNotIn("N/A", table)
+        self.assertEqual(table.count("Undefined — 0 passes"), 18)
+        self.assertEqual(table.count("Undefined — 0 recorded input tokens (0/0)"), 11)
+        self.assertEqual(table.count("No successful calls (n=0)"), 11)
+        best = report["arms"]["Best"]["summary"]
+        self.assertIsNone(best["cost_per_pass"])
+        self.assertEqual(best["cost_per_pass_inputs"]["passed_tasks"], 0)
+        self.assertIsNone(best["cache_hit"])
+        self.assertEqual(best["cache_hit_undefined_reason"], "0 recorded input tokens")
+        self.assertIsNone(best["provider_latency_ms_successful"]["median"])
+        self.assertIsNone(best["provider_latency_ms_successful"]["p95_nearest_rank"])
+        self.assertEqual(best["provider_latency_ms_successful"]["undefined_reason"], "empty latency sample")
+
+    def test_completed_usage_reconciliation_is_separate_from_receipts_and_billing(self):
+        root = audit["ROOT"]
+        arms = audit["report"](root / "runs", root / "traces")["arms"]
+        for config, call_count, receipts in (("A", 27, 5), ("B", 19, 4), ("Best", 5, 5)):
+            summary = arms[config]["summary"]
+            self.assertEqual(summary["reconciled_completed_calls"], call_count)
+            self.assertEqual(summary["usage_reconciliation_coverage"], 5)
+            self.assertEqual(summary["receipt_coverage"], receipts)
+            self.assertEqual(summary["trace_coverage"], 5)
+            self.assertFalse(summary["provider_billing_verified"])
+        row = arms["B"]["tasks"][1]
+        self.assertEqual(row["reconciled_completed_calls"], 1)
+        self.assertFalse(row["receipt_complete"])
+        self.assertIsNone(row["receipt"])
+        self.assertEqual(row["switches"], 0)
+        self.assertTrue(row["switch_count_source"].startswith("reconstructed"))
+        for source, tokens, cost in (
+            (row, (827, 1024, 0, 251), (0.00014059, 0.00009216, 0, 0.00009036)),
+            (arms["B"]["summary"], (47438, 3328, 0, 835), (0.00806446, 0.00029952, 0, 0.00030060)),
+        ):
+            for key, count, dollars, rate in zip(audit["BUCKETS"], tokens, cost, (0.17, 0.09, 0, 0.36)):
+                self.assertEqual(source["tokens"][key], count)
+                self.assertAlmostEqual(source["cost_usd"][key], dollars, places=12)
+                self.assertAlmostEqual(dollars, count * rate / 1_000_000, places=12)
+            self.assertAlmostEqual(source["cost_usd"]["total"], sum(cost), places=12)
+        self.assertEqual(row["pacing_wait_ms"], 0)
+        self.assertEqual(arms["B"]["summary"]["pacing_wait_ms"], 896823)
+
+    def test_missing_and_contradictory_reconciliation_evidence_fails_closed(self):
+        root = audit["ROOT"]
+        extracts = audit["read_trace"](audit["RECONCILIATION"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "extract.jsonl"
+            with self.assertRaisesRegex(ValueError, "Missing frozen reconciliation"):
+                audit["report"](root / "runs", root / "traces", reconciliation_path=path)
+            path.write_text("\n".join(map(json.dumps, extracts[:-1])))
+            with self.assertRaisesRegex(ValueError, "one reconciliation extract"):
+                audit["report"](root / "runs", root / "traces", reconciliation_path=path)
+
+        trial = next(row for row in extracts if row["config"] == "B" and row["task"] == audit["TASKS"][1])
+        base = root / "runs" / "B" / trial["task"]
+        trace = root / "traces" / "B" / (trial["task"] + ".jsonl")
+        without_evidence = audit["trial"]("B", trial["task"], base, trace)
+        self.assertIsNone(without_evidence["switches"])
+        self.assertEqual(without_evidence["cost_coverage"], "partial")
+
+        for source in ("journal", "runtime"):
+            with self.subTest(source=source):
+                contradictory = copy.deepcopy(trial)
+                assistant = next(record for record in contradictory[source] if "usage" in record)
+                assistant["usage"]["cacheRead"] += 1
+                with self.assertRaisesRegex(ValueError, "assistant observations differ"):
+                    audit["trial"]("B", trial["task"], base, trace, contradictory)
+        contradictory = copy.deepcopy(trial)
+        contradictory["trajectory"][0]["metrics"]["extra"]["cache_write_tokens"] = 1
+        with self.assertRaisesRegex(ValueError, "cache writes differ"):
+            audit["trial"]("B", trial["task"], base, trace, contradictory)
+        contradictory = copy.deepcopy(trial)
+        contradictory["runtime"][-1]["type"] = "turn_end"
+        with self.assertRaisesRegex(ValueError, "cannot reconstruct"):
+            audit["trial"]("B", trial["task"], base, trace, contradictory)
+
+    def test_results_check_rejects_invented_zero_for_undefined_ratio(self):
+        root = audit["ROOT"]
+        with tempfile.TemporaryDirectory() as directory:
+            replaced = Path(directory) / "RESULTS.md"
+            original = (root / "RESULTS.md").read_text()
+            replaced.write_text(original.replace("Undefined — 0 recorded input tokens (0/0)", "0%", 1))
+            result = subprocess.run([sys.executable, "-B", str(root / "scripts/audit-results.py"),
+                                     "--check-results", str(replaced)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("does not contain the generated primary table", result.stderr)
 
     def test_cost_per_pass_splits_components_only_when_tasks_pass(self):
         costs = {"input": 0.3, "cacheRead": 0.1, "cacheWrite": 0.0, "output": 0.6, "total": 1.0}
