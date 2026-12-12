@@ -21,7 +21,7 @@
       "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields; recovery cache behavior unverified"
     },
     "economy": {
-      "provider": "nvidia", "id": "z-ai/glm-5.3-flash",
+      "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "credential": "NVIDIA_API_KEY", "host": "integrate.api.nvidia.com", "baseUrl": "https://integrate.api.nvidia.com/v1",
       "intervalMs": 5000, "ttlVariable": "ROUTER_NVIDIA_CACHE_TTL_MS",
       "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields; recovery cache behavior unverified"

@@ -15,7 +15,7 @@ import { POLICY } from "../../src/policy/config.ts";
 const frontier = getModel("google", "gemini-3.5-flash");
 const economy = getModel("groq", "openai/gpt-oss-20b");
 const recoveryFrontier = getModel("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free");
-const recoveryEconomy = getModel("nvidia", "z-ai/glm-5.3-flash");
+const recoveryEconomy = getModel("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b");
 const directories: string[] = [];
 const sessions: AgentSession[] = [];
 
@@ -1177,7 +1177,7 @@ describe("recovery pool with intercepted Pi transport", () => {
       "google/gemini-3.5-flash", "groq/openai/gpt-oss-20b",
     ]);
     expect(selectModelPool("recovery").allowed.map(modelKey)).toEqual([
-      "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/z-ai/glm-5.3-flash",
+      "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
     ]);
     vi.stubEnv("ROUTER_MODEL_POOL", "unknown");
     expect(() => installRouter({} as Parameters<typeof installRouter>[0])).toThrow("Unknown ROUTER_MODEL_POOL");

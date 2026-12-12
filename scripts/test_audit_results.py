@@ -109,7 +109,7 @@ class RecoveryTests(unittest.TestCase):
             "ROUTER_MODEL_POOL": "recovery", "OPENROUTER_API_KEY": "local-openrouter",
             "NVIDIA_API_KEY": "local-nvidia", "ROUTER_OPENROUTER_CACHE_TTL_MS": "9000",
             "ROUTER_NVIDIA_CACHE_TTL_MS": "8000", "ROUTER_MODE": "pinned",
-            "ROUTER_PIN_EFFORT": "medium", "ROUTER_PIN_MODEL": "nvidia/z-ai/glm-5.3-flash",
+            "ROUTER_PIN_EFFORT": "medium", "ROUTER_PIN_MODEL": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
             "ROUTER_GEMINI_CACHE_TTL_MS": "1000", "GROQ_API_KEY": "unrelated-placeholder",
         })
         self.assertEqual(env["OPENROUTER_API_KEY"], "local-openrouter")
