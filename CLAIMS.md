@@ -31,3 +31,7 @@ RECOVERY.md. This does not establish held-out effectiveness.
 - Synthetic cache economics: `src/economics/estimator.ts` (`estimateSwitch`), `tests/unit/economics.test.ts` and `tests/unit/coordinator.test.ts`; not measured production savings.
 - Official outcomes: `runs/{A,B,Best}/<task>/verifier/reward.txt` and raw `traces/`; recompute with `scripts/audit-results.py`. No quality or cost-per-pass improvement established.
 - Recovery: `evidence/recovery-smoke/` and RECOVERY.md; independent smoke only, not held-out evidence.
+
+The extension and integration tests now pass TypeScript
+validation against the pinned Pi 1.8.0 declarations.
+All 60 tests pass. No evaluated router source was changed.

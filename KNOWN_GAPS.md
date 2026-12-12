@@ -28,3 +28,9 @@ these providers. Recovery code is isolated at commit 9c8d5b7.
 
 ## Rubric review limitations
 The final official results are collected; the earlier pending-verification note is superseded. No successful held-out call sequence exists for Best. Cache TTL=0 does not reproduce observed provider cache warmth. The fresh-session command and compaction hook have not been validated end-to-end. A definitive causal Brier score is unavailable. The new audit computes from preserved traces, not provider invoices. A clean-machine installation remains unverified. Recovery model pricing does not demonstrate the required 3× ratio. No official rerun or implementation modification was made during this documentation review.
+
+The previous extension typecheck limitation has been
+addressed using pinned Pi 1.8.0 declarations and TypeScript
+import configuration. Live runtime validation remains limited.
+Dependency installation reported two low-severity vulnerabilities;
+no forced dependency upgrades were applied.
