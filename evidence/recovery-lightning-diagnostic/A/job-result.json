@@ -1,0 +1,44 @@
+{
+    "schema_version": 1,
+    "id": "97911d1b-2b03-4cfc-9464-2deb2e5d4076",
+    "started_at": "2026-12-12T17:12:10.777384",
+    "updated_at": "2026-12-12T17:28:14.623852",
+    "finished_at": "2026-12-12T17:28:14.623852",
+    "n_total_trials": 5,
+    "stats": {
+        "n_completed_trials": 5,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "pi__nvidia/nemotron-3-ultra-550b-a55b:free__swe-rebench/swe-rebench-leaderboard": {
+                "n_trials": 5,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.0": [
+                            "copier-org__copier-2646__zYZ6mjA",
+                            "olofk__fusesoc-776_interface__qNyMKVb",
+                            "pyinfra-dev__pyinfra-1679_interf__qkKcANb",
+                            "sigma67__ytmusicapi-909_interfac__kQs3XkD",
+                            "nesquena__hermes-webui-330_inter__bd9RAZP"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 950501,
+        "n_cache_tokens": 837344,
+        "n_output_tokens": 7432,
+        "cost_usd": null
+    }
+}
