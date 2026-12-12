@@ -102,27 +102,17 @@ mkdir -p .local-runtime
 
     gzip -t .local-runtime/pi-runtime-aarch64.tar.gz
     gzip -t .local-runtime/pi-runtime-x86_64.tar.gz
+```
 
-### Provider credentials
+### Provider configuration and execution
 
-Set GEMINI_API_KEY and GROQ_API_KEY securely in the
-environment. Never commit credentials.
+The official model pool is Google Gemini 3.5 Flash and Groq GPT-OSS 20B. Supply `GEMINI_API_KEY` and `GROQ_API_KEY` through the environment for an authorized live run. Offline checks and intercepted transport do not need real credentials.
 
-### Official benchmark command
-
-    CONCURRENCY=1 bash scripts/run-benchmarks.sh all
-
-The command requires working provider access, sufficient
-quota, Docker image availability and network access.
-
-The original evaluation encountered provider failures
-and one timeout. All 15 recorded outcomes had zero reward.
-Reproduction is therefore dependent on provider availability.
+See [READINESS.md](READINESS.md) for offline preflight, controlled smoke, separately authorized live smoke and held-out commands, and stop conditions. The runner requires an explicit authorization flag and a new results folder. See [POLICY.md](POLICY.md) for operating modes and optional TTL assumptions. Use `/route status` for the current selection, recent decision, budget and receipt fields.
 
 ### Prediction assessment
 
-See PREDICTION_REVIEW.md for the conditional Brier score,
-trace references and unresolved causal outcomes.
+See [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md) for adjudication, partial Brier coverage and the unresolved outcomes. See [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) for the submission evidence map.
 
 ## Evidence navigation
 Evaluated implementation: `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`. Raw official traces remain in `traces/A`, `traces/B`, `traces/Best`; joined Best decision/outcome records are in `traces/decisions`. Recompute metrics with `python3 scripts/audit-results.py`. The recovery branch is supplementary and is not the evaluated implementation.

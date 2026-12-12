@@ -1,19 +1,9 @@
 # Decision memo
 
-Recommendation: retain the router as an experimental prototype; do not adopt it as a proven cost-saving system yet.
+**Recommendation: retain the router as an experimental harness and defer adoption as a cost-saving system.**
 
-The frozen evaluation completed five identical tasks per configuration. A, B and Best each passed zero tasks. Harness-reported costs were $0.186185, $0.00866458 and $0 respectively. Cost per pass is undefined. Best was not worse than A by reward on any task, but equal failure is not evidence of preserved quality. Best made five stay decisions and no switches because each first provider request failed. B had one agent timeout. A pre-freeze smoke switch and 55 passing core tests support feasibility, not held-out effectiveness.
+The frozen evaluation recorded zero passes in each arm. A reported $0.18618510, B recorded a partial subtotal of $0.00866458, and Best recorded $0 after five first-call provider failures. Cost per pass is undefined. All five Best/A reward pairs tied at zero, which leaves quality preservation unproven.
 
-Next: validate provider access and quota capacity on independent smoke tasks, calibrate cache lifetime and pricing against successful calls, verify fresh-session and protected-path behavior, and repeat evaluation only under a disclosed permitted protocol. Preserve the original results. Do not claim savings from failed requests.
+Controlled Pi tests exercise routing controls, both switch directions, and context lifecycle behavior. The historical tuning trace demonstrates a successful switch and an observed cache effect. Neither source establishes held-out effectiveness or invoice savings. The current router exposes decisions, reported usage, and separate counterfactual estimates through `/route status`. `/route off` restores the engineer-selected model and effort, subject to Pi’s restoration checks.
 
-## Engineer experience
-
-The /route command exposes routing receipts and model usage.
-The /route off command disables automatic routing without
-automatically restoring the starting model. Protected-tool
-enforcement remains active.
-
-Independent provider recovery passed three smoke trials.
-The economics guard correctly rejected zero-saving switches.
-Retain this as supplementary evidence, not a replacement
-for the official benchmark.
+Before an authorized rerun, verify credentials and quota on the existing model pool under the readiness procedure. Preserve the original evidence and compare outcomes under a frozen, disclosed protocol. See [RESULTS.md](RESULTS.md), [POLICY.md](POLICY.md), and [READINESS.md](READINESS.md).

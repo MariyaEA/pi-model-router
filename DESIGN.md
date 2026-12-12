@@ -4,7 +4,7 @@
 
 Pi 1.8.0 runs the agent. Harbor 0.28.0 supplies evaluation environments and verification. The extension observes runtime signals, asks one of two deterministic engines for a recommendation, applies independent policy and switching economics, then requests model and effort changes through Pi. See POLICY.md for the routed, manual, and pinned modes and their enforcement boundaries.
 
-The cost projection prices uncached input, cache reads, cache writes, and output separately. It uses registry rates and assumes 1,000 output tokens. Staying may benefit from a reusable prefix. Switching invalidates that local assumption. The live registry path currently uses zero TTL, so the router models requests as cold. An estimate and Pi-reported usage serve different purposes. Neither establishes billed spend.
+The cost projection prices uncached input, cache reads, cache writes, and output separately. It uses registry rates and the recent successful per-model output p75, with a 1,000-token cold-start assumption. Staying may benefit from a reusable prefix. Switching invalidates that local assumption. Provider TTL is unknown by default. A versioned operator assumption enables reuse modeling after a matching logical prefix and successful cache-read observation. An estimate and Pi-reported usage serve different purposes. Neither establishes billed spend.
 
 ## Same-session switches
 

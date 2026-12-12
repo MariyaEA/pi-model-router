@@ -18,6 +18,8 @@ import { hasResponseHeadroom, RoutingCoordinator } from
 import { createEngine } from
   "../src/engines/index.ts";
 
+import { cacheAssumptions, forecastOutput, forecastError, logicalPrefix, matchesPrefix, FORECAST_VERSION } from "../src/economics/forecast.ts";
+import type { CallEstimate } from "../src/economics/estimator.ts";
 import { fromRegistryCost } from
   "../src/economics/provider-pricing.ts";
 
@@ -99,6 +101,11 @@ export default function router(pi: ExtensionAPI) {
 
 export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   const state = new RuntimeState();
+  const cache = cacheAssumptions();
+  const outputSamples = new Map<string, number[]>();
+  let pendingPrefix: ReturnType<typeof logicalPrefix> | undefined;
+  let observedCache: { sessionId: string; model: string; prefix: ReturnType<typeof logicalPrefix>; at: number; read: number } | undefined;
+  let nextForecast: { model: string; estimate: CallEstimate; rates: ModelPricing } | undefined;
   const now = options.now ?? (() => performance.now());
   const limitMs = options.deadlineMs ?? POLICY.targetLatencyMs;
   const minimumResponseMs = options.minimumResponseMs ??
@@ -140,13 +147,41 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   let activeHandoff: SubtaskHandoff | undefined;
   let switches = 0;
   let sessionCost = 0;
+  let assistantCost = 0;
   let pinnedAEstimate = 0;
   let inputTokens = 0;
   let cachedTokens = 0;
+  let missingUsage = 0;
+  let lastDecision: unknown = null;
+  let usageObservations = 0;
 
   const modelMix: Record<string, number> = {};
   const testCalls = new Set<string>();
   const lastProviderRequest = new Map<string, number>();
+
+  const accountedAuxiliary = new Set<string>();
+
+  function syncAuxiliary(ctx: ExtensionContext) {
+    for (const entry of ctx.sessionManager.getEntries()) {
+      if ((entry.type !== "usage" && entry.type !== "branch_summary" && entry.type !== "compaction") ||
+          accountedAuxiliary.has(entry.id)) continue;
+      accountedAuxiliary.add(entry.id);
+      const usage = entry.usage;
+      const valid = usage && validUsage(usage) && Number.isFinite(sessionCost + usage.cost.total) &&
+        Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total);
+      if (valid && usage) {
+        if (mode !== "pinned") state.recordCost(usage.cost.total);
+        sessionCost += usage.cost.total;
+      } else {
+        markInvalidUsage();
+        missingUsage++;
+      }
+      trace.write("auxiliary_usage", {
+        sessionId, entryId: entry.id, category: entry.type === "usage" ? entry.kind : entry.type,
+        usage: valid ? usage : null,
+      });
+    }
+  }
 
   function recordPath(path: string) {
     if (state.recordPath(path) && activeHandoff && isProtectedPath(path)) {
@@ -246,6 +281,17 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       reportedCostUsd: sessionCost,
       taskCostUsd: mode === "pinned" ? null : state.snapshot(FRONTIER_MODEL).sessionCostUsd,
       pinnedAEstimatedCostUsd: pinnedAEstimate,
+      reportedAssistantUsageCostUsd: assistantCost,
+      missingUsage,
+      usageAccountingIncomplete: invalidUsage,
+      assistantUsageObservations: usageObservations,
+      lastDecision,
+      cacheAssumptions: cache,
+      latencyPolicy: { deadlineMs: limitMs, minimumResponseMs },
+      estimatedBudgetRemainingUsd: mode === "routed" && !invalidUsage
+        ? Math.max(0, POLICY.sessionCostCeilingUsd - state.snapshot(FRONTIER_MODEL).sessionCostUsd) : null,
+      estimatedCounterfactualDifferenceUsd: inputTokens > 0 ? pinnedAEstimate - assistantCost : null,
+      forecastVersion: FORECAST_VERSION,
       cacheHitRate: inputTokens > 0
         ? cachedTokens / inputTokens
         : null,
@@ -256,6 +302,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     const startedSessionId = ctx.sessionManager.getSessionId();
     if (sessionId === startedSessionId) return;
     sessionId = startedSessionId;
+    for (const entry of ctx.sessionManager.getEntries()) accountedAuxiliary.add(entry.id);
     try {
       const handoff = readHandoff(ctx, {
         allowFork: event.reason === "fork" || Boolean(ctx.sessionManager.getHeader()?.parentSession),
@@ -286,11 +333,21 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       invalidHandoff = true;
       trace.write("subtask_initialization_failed", { sessionId, stage: "session_start" });
     }
-    trace.write("session_start", { sessionId, ...receipt() });
+    trace.write("session_start", { sessionId, cacheWarmingVeto: process.env.ROUTER_BENCHMARK === "1", ...receipt() });
+  });
+
+  pi.on("session_tree", (_event, ctx) => {
+    observedCache = undefined;
+    state.invalidatePrefix();
+    syncAuxiliary(ctx);
+  });
+
+  pi.on("cache_warming_decision", () => {
+    if (process.env.ROUTER_BENCHMARK === "1") return { action: "stop" };
   });
 
   pi.on("model_select", (_event, ctx) => {
-    if (mode !== "pinned") state.invalidatePrefix();
+    if (mode !== "pinned") { state.invalidatePrefix(); observedCache = undefined; }
     if (mode !== "pinned" && !mutatingSelection && !transitioning) rememberSelection(ctx);
   });
 
@@ -305,9 +362,12 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   }
 
   pi.on("turn_start", async (_event, ctx) => {
+    syncAuxiliary(ctx);
     callId++;
     blocked = false;
     providerStartedAt = undefined;
+    pendingPrefix = undefined;
+    nextForecast = undefined;
     if (invalidHandoff) {
       block(ctx, "subtask_initialization", "Subtask routing state could not be initialized");
       return;
@@ -370,6 +430,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
     try {
       const pricing: Record<string, ModelPricing> = {};
+      const writeTariffSource: Record<string, string> = {};
 
       for (const ref of ALLOWED_MODELS) {
         const model = ctx.modelRegistry.find(
@@ -379,7 +440,8 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
         if (model) {
           try {
-            pricing[modelKey(ref)] = fromRegistryCost(model.cost);
+            pricing[modelKey(ref)] = fromRegistryCost(model.cost, cache[modelKey(ref) as keyof typeof cache]?.ttlMs ?? 0, true);
+            writeTariffSource[modelKey(ref)] = model.cost.cacheWrite === undefined ? "missing: input tariff fallback" : "registry";
           } catch {
             block(ctx, "invalid_pricing", `Invalid registry pricing for ${modelKey(ref)}`);
             return;
@@ -388,26 +450,29 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       }
 
       const signals = state.snapshot(current);
-
-      const systemTokens = Math.ceil(
-        ctx.getSystemPrompt().length / 4
-      );
-
+      const projection = ctx.sessionManager.buildSessionProjection().messages;
+      const system = ctx.getSystemPrompt();
+      pendingPrefix = logicalPrefix(system, toolSchemaFingerprint(), projection);
       const contextTokens = Math.max(
-        systemTokens,
-        ctx.getContextUsage()?.tokens ?? ctx.sessionManager.buildSessionProjection().messages
-          .reduce((tokens, message) => tokens + estimateTokens(message), 0),
-        signals.estimatedPrefixTokens
+        ctx.getContextUsage()?.tokens ?? 0,
+        projection.reduce((tokens, message) => tokens + estimateTokens(message), 0),
+        Math.ceil(system.length / 4), signals.estimatedPrefixTokens
       );
-
+      const currentKey = modelKey(current);
+      const cacheMatch = observedCache?.sessionId === sessionId && observedCache?.model === currentKey &&
+        !!observedCache && matchesPrefix(observedCache.prefix, pendingPrefix);
+      const modeledReuse = cacheMatch && observedCache ? Math.min(contextTokens, observedCache.read) : 0;
+      const modeledAge = cacheMatch && observedCache ? now() - observedCache.at : null;
+      const forecasts = Object.fromEntries(ALLOWED_MODELS.map(ref => {
+        const key = modelKey(ref);
+        return [key, forecastOutput(outputSamples.get(key) ?? [])];
+      }));
       const decision = await coordinator.decide({
-        signals,
+        signals: { ...signals, estimatedPrefixTokens: modeledReuse, millisecondsSinceLastCall: modeledAge },
         pricing,
-        newInputTokens: Math.max(
-          0,
-          contextTokens - signals.estimatedPrefixTokens
-        ),
-        expectedOutputTokens: 1000,
+        newInputTokens: contextTokens - modeledReuse,
+        expectedOutputTokens: forecasts[currentKey]!.tokens,
+        outputByModel: Object.fromEntries(Object.entries(forecasts).map(([key, value]) => [key, value.tokens])),
         dispatchWindow: () => {
           const checkedAtMs = now();
           return {
@@ -423,10 +488,13 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
       if (!turn.check("routing") || transitioning) return;
 
+      lastDecision = { callId, action: decision.action, reason: decision.reason, selectedModel: modelKey(decision.selectedModel) };
       trace.write("decision", {
-        callId, sessionId, compactionId,
+        callId, sessionId, compactionId, taskId: process.env.ROUTER_TASK_ID ?? null,
         signals,
         pricing,
+        forecast: { version: FORECAST_VERSION, policyVersion: POLICY.version, pricingSource: "Pi model registry",
+          totalInputTokens: contextTokens, modeledReuse, modeledAge, cacheMatch, cache, outputs: forecasts, writeTariffSource },
         decision,
       });
 
@@ -435,6 +503,9 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         return;
       }
 
+      const selectedKey = modelKey(decision.selectedModel);
+      const estimate = decision.action === "switch" ? decision.economics?.switch : decision.economics?.stay;
+      if (estimate && pricing[selectedKey]) nextForecast = { model: selectedKey, estimate, rates: pricing[selectedKey] };
       mutatingSelection = true;
       let beforeSwitch: ReturnType<typeof logicalSnapshot> | undefined;
       try {
@@ -497,7 +568,12 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     }
   });
 
-  pi.on("context_with_system", event => {
+  pi.on("context_with_system", (event, ctx) => {
+    if (pendingPrefix) {
+      // Reuse only the logical prefix seen both at admission and at Pi’s final context hook.
+      const finalPrefix = logicalPrefix(ctx.getSystemPrompt(), toolSchemaFingerprint(), event.messages);
+      if (!matchesPrefix(pendingPrefix, finalPrefix)) pendingPrefix = undefined;
+    }
     trace.write("context", {
       callId,
       sessionId,
@@ -605,6 +681,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     if (!validUsage(usage) || !Number.isFinite(sessionCost + usage.cost.total) ||
         !Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total)) {
       markInvalidUsage();
+      missingUsage++;
       trace.write("invalid_usage", { callId, model: `${message.provider}/${message.model}` });
       if (mode === "routed" && !blocked) block(ctx, "invalid_usage", "Pi reported invalid usage");
       return;
@@ -617,10 +694,23 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     }
 
     sessionCost += usage.cost.total;
+    assistantCost += usage.cost.total;
+    usageObservations++;
     inputTokens += prefix;
     cachedTokens += usage.cacheRead;
 
     const key = `${message.provider}/${message.model}`;
+    const successful = !blocked && providerStartedAt !== undefined &&
+      message.stopReason !== "error" && message.stopReason !== "aborted";
+    if (successful) {
+      outputSamples.set(key, [...(outputSamples.get(key) ?? []), usage.output].slice(-8));
+      if (pendingPrefix && sessionId) {
+        observedCache = { sessionId, model: key, prefix: pendingPrefix, at: providerStartedAt!, read: usage.cacheRead };
+      }
+    }
+    if (!successful) observedCache = undefined;
+    const reconciliation = successful && nextForecast?.model === key
+      ? forecastError(nextForecast.estimate, nextForecast.rates, usage) : null;
     modelMix[key] = (modelMix[key] ?? 0) + 1;
 
     const frontier = ctx.modelRegistry.find(
@@ -640,6 +730,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       callId, sessionId, compactionId,
       model: key,
       usage,
+      reconciliation,
       mode,
       latencyMs: providerLatencyMs,
       providerLatencyMs,
@@ -649,28 +740,22 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     });
   });
 
-  pi.on("agent_settled", () => {
+  pi.on("agent_settled", (_event, ctx) => {
+    syncAuxiliary(ctx);
     finishDeadline();
     testCalls.clear();
   });
 
   pi.on("session_compact", (event, ctx) => {
     state.recordCompaction();
+    observedCache = undefined;
     // Pi's manual compaction event can point to an older entry with identical summary text.
     const entry = ctx?.sessionManager.getBranch().slice().reverse().find(item => item.type === "compaction")
       ?? event?.compactionEntry;
     compactionId = entry?.id;
     const usage = entry?.usage;
     const cost = usage?.cost?.total;
-    if (entry) {
-      if (usage && validUsage(usage) && Number.isFinite(sessionCost + usage.cost.total) &&
-          Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total)) {
-        if (mode !== "pinned") state.recordCost(usage.cost.total);
-        sessionCost += usage.cost.total;
-      } else {
-        markInvalidUsage();
-      }
-    }
+    if (ctx) syncAuxiliary(ctx);
 
     trace.write("compaction", {
       callId, sessionId, compactionId,
@@ -832,13 +917,18 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       });
 
       ctx.ui.notify(
-        JSON.stringify(receipt(), null, 2),
+        JSON.stringify({
+          ...receipt(),
+          model: ctx.model ? modelKey(ctx.model) : null,
+          effectiveEffort: ctx.thinkingLevel ?? pi.getThinkingLevel(),
+        }, null, 2),
         "info"
       );
     },
   });
 
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", (_event, ctx) => {
+    if (ctx) syncAuxiliary(ctx);
     finishDeadline();
     trace.write("receipt", { sessionId, ...receipt() });
   });

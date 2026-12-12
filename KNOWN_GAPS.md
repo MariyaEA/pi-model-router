@@ -14,6 +14,15 @@
 - Pi can replace the parent before a child initialization error is reported. Invalid or unacknowledged handoff state blocks child requests, including in manual mode. Reopen a valid parent and reissue the subtask, or start a new unrelated session. The command does not retry failed delivery.
 - Handoff was tested with a real Pi 1.8.0 runtime, intercepted transport, and print-mode bindings in an SDK fixture. The shipped interactive, print/JSON, and RPC host wiring was inspected for rebinding before the delivery callback. CLI end-to-end runs and SDK hosts that omit or alter rebinding remain unverified.
 
+## Current submission evidence gaps
+
+- Switch economics: the adapter cache fields and controlled forecasts are tested. Official provider TTLs and invoice prices remain unknown. Usage without a durable Pi assistant, compaction, branch-summary or usage entry cannot be reconstructed, including provider-side retries or charges with no returned usage and tool-nested usage without a separate supported entry.
+- Policy and context: the tests cover Pi lifecycle and observable paths. Remote cancellation, complete shell path coverage, and all SDK embedding configurations remain unverified.
+- Results integrity: all original task outcomes are present. B has a missing receipt and a partial usage subtotal. The frozen traces lack effective thinking effort and network dispatch confirmation. No new successful held-out comparison exists.
+- Calibrated claims: two original prediction outcomes remain unresolved. The full-set Brier score is undefined. Invoice savings and quality preservation remain unestablished.
+- Explanation: a process killed before shutdown can lack a receipt. Offline provider preflight cannot confirm available quota or remote access.
+- The local interim scenario rubrics are retained. The final evaluator’s full scoring text was unavailable, so [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) maps the supplied requirements without claiming a score.
+
 ## Historical evaluation limitations
 
 The bullets and evaluation notes below describe the historical frozen submission. See POLICY.md for the current runtime controls, their verification scope, and remaining operating limits.

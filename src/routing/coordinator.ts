@@ -31,6 +31,7 @@ export interface RoutingInput {
   pricing: Readonly<Record<string, ModelPricing>>;
   newInputTokens: number;
   expectedOutputTokens: number;
+  outputByModel?: Readonly<Record<string, number>>;
   dispatchWindow(): DispatchWindow;
 }
 
@@ -80,18 +81,19 @@ export class RoutingCoordinator {
       return { ...blocked, blockCode: "missing_pricing", reason: "Missing model pricing" };
     }
 
-    const estimate = (otherPricing: ModelPricing) => estimateSwitch({
+    const estimate = (otherPricing: ModelPricing, model: ModelRef) => estimateSwitch({
       currentPricing,
       candidatePricing: otherPricing,
       prefixTokens: signals.estimatedPrefixTokens,
       newInputTokens: input.newInputTokens,
       expectedOutputTokens: input.expectedOutputTokens,
+      candidateOutputTokens: input.outputByModel?.[modelKey(model)],
       millisecondsSinceLastCall: signals.millisecondsSinceLastCall,
       compactionOccurred: signals.compactionOccurred,
       freshSubtask: signals.freshSubtask,
     });
 
-    let economics = estimate(candidatePricing);
+    let economics = estimate(candidatePricing, candidate);
     const dispatch = input.dispatchWindow();
     const canDispatch = (model: ModelRef) => {
       const eligibleAt = dispatch.eligibleAtMs[model.provider];
@@ -121,7 +123,7 @@ export class RoutingCoordinator {
         if (!alternatePolicy.blocked && modelKey(alternatePolicy.recommendation.model) === modelKey(alternate)) {
           selectedModel = alternate;
           selectedPolicy = alternatePolicy;
-          economics = estimate(alternatePricing);
+          economics = estimate(alternatePricing, alternate);
           reason = "Switch to a policy-compliant provider with response headroom";
         }
       }

@@ -4,18 +4,19 @@ export interface RegistryCost {
   input: number;
   output: number;
   cacheRead: number;
-  cacheWrite: number;
+  cacheWrite?: number;
 }
 
 export function fromRegistryCost(
   cost: RegistryCost,
-  cacheTtlMs = 0
+  cacheTtlMs = 0,
+  implicitCache = false
 ): ModelPricing {
   const values = [
     cost.input,
     cost.output,
     cost.cacheRead,
-    cost.cacheWrite,
+    cost.cacheWrite ?? cost.input,
     cacheTtlMs,
   ];
 
@@ -27,10 +28,8 @@ export function fromRegistryCost(
     inputPerMillion: cost.input,
     outputPerMillion: cost.output,
     cachedReadPerMillion: cost.cacheRead,
-    cacheWritePerMillion:
-      cost.cacheWrite > 0
-        ? cost.cacheWrite
-        : cost.input,
+    cacheWritePerMillion: cost.cacheWrite ?? cost.input,
     cacheTtlMs,
+    ...(implicitCache ? { implicitCache } : {}),
   };
 }

@@ -1,37 +1,13 @@
 # Evidence-calibrated claims
 
-| Claim | Confidence | Evidence / qualification |
+| Claim | Evidence and provenance | Limit |
 |---|---|---|
-| Core policy, economics, engines and state logic have automated tests | High for tested cases | `evidence/preflight/unit-tests.txt`: previously reported 55 passing tests; inspect log. |
-| A cross-provider switch can succeed | Moderate | `evidence/harbor-smoke/successful-switch.jsonl` and associated reward; pre-freeze smoke only. |
-| Cache-aware switching can reject an uneconomic downgrade | High for tested synthetic cases | Economics and coordinator unit tests; not a measured production saving. |
-| Routing reduces real benchmark cost without reducing success | Not established | Requires complete official comparison. |
-| All context and policy guarantees hold in real tasks | Not established | Integration coverage and known gaps limit this claim. |
+| The router can switch between the pinned models and continue with linked tool history. | Both directions in [Pi lifecycle tests](tests/integration/pi-runtime.test.ts) use intercepted transport. The [historical tuning switch](evidence/harbor-smoke/successful-switch.jsonl) is a separate pre-freeze observation. | Controlled transport verifies Pi lifecycle and payload structure. Provider reliability and model interpretation remain unverified. |
+| A warm prefix can make staying cheaper. | [Synthetic economics tests](tests/unit/forecast.test.ts) demonstrate warm stay and cold switch. The [controlled Pi fixture](tests/integration/pi-runtime.test.ts) exercises opt-in TTL and a reported cache hit. | TTL remains unmeasured. An operator setting is an assumption and forecast comparisons are counterfactual. |
+| Router policy can block, pin or switch before admission, and context survives the tested lifecycle transitions. | [Pi lifecycle tests](tests/integration/pi-runtime.test.ts) and [policy tests](tests/unit/policy.test.ts) cover the pinned runtime. | Cancellation is cooperative and path protection depends on observed paths. Auxiliary work and global billing remain outside some checks. |
+| Frozen A, B and Best each recorded five zero rewards. | [Raw trial artifacts](runs/) and [traces](traces/) recomputed by [audit-results.py](scripts/audit-results.py). B has one timeout and partial receipt coverage. | No arm has a defined cost per pass. There is no demonstrated quality-preserving saving or held-out switching success. |
+| The zero-TTL forecast assumption contributed to drift on historical tuning call 5. | [Reconciliation](scripts/switch-evidence.py) fixes observed token quantities and registry rates. [Prediction review](PREDICTION_REVIEW.md) records the original window. | P3=1 under the cache-lifetime interpretation. Call 5 stayed on Groq, the observed tariffs reconcile, and volume explains about 81% of the error. Under the narrower interpretation P3 remains unresolved. No invoice discrepancy or realized savings was established. |
 
-Reported model costs are registry-derived estimates, not invoices. Smoke results must not be substituted for held-out results. Do not infer missing usage as zero or a missing prediction outcome as false.
+The independent scan found no protected exposure in 92 preserved traces. Positive Gemini and Groq cache reads weigh against systematic decoding zeroes. Incomplete tuning-corpus and raw-to-normalized coverage leave P1 and P2 unresolved. The resolved-subset Brier is 0.2025 on 1/3 predictions. The full-set score remains undefined. [Prediction review](PREDICTION_REVIEW.md)
 
-## Final evaluation claims
-
-- High confidence: 55 core unit tests passed and the configured TypeScript check succeeded. This does not establish extension-wide type safety.
-- Moderate confidence: a pre-freeze smoke run demonstrated a cross-provider switch; the frozen held-out evaluation did not reproduce it.
-- High confidence in recorded outcomes: A, B and Best each returned five zero rewards. Best made five stay decisions and no switches. See RESULTS.md and traces/.
-- Not established: savings per successful task, production reliability, or quality-preserving routing. All cost-per-pass denominators are zero.
-
-## Supplementary recovery evidence
-
-High confidence for the observed smoke trials: all three
-alternative-provider configurations passed with zero exceptions.
-Best rejected three downgrade recommendations because both
-registry prices were zero. See evidence/recovery-smoke/ and
-RECOVERY.md. This does not establish held-out effectiveness.
-
-## Evidence index for rubric review
-- Core tests: `evidence/preflight/unit-tests.txt`, `tests/unit/`; configured typecheck does not cover all extension behavior.
-- Switch feasibility: `evidence/harbor-smoke/successful-switch.jsonl` calls 4–6 and `evidence/harbor-smoke/reward.txt`; pre-freeze only. Numerical comparison in DESIGN.md.
-- Synthetic cache economics: `src/economics/estimator.ts` (`estimateSwitch`), `tests/unit/economics.test.ts` and `tests/unit/coordinator.test.ts`; not measured production savings.
-- Official outcomes: `runs/{A,B,Best}/<task>/verifier/reward.txt` and raw `traces/`; recompute with `scripts/audit-results.py`. No quality or cost-per-pass improvement established.
-- Recovery: `evidence/recovery-smoke/` and RECOVERY.md; independent smoke only, not held-out evidence.
-
-The extension and integration tests now pass TypeScript
-validation against the pinned Pi 1.8.0 declarations.
-All 60 tests pass. No evaluated router source was changed.
+Pi usage costs are registry-derived where provider totals are absent. Pinned-A same-transcript repricing is a counterfactual. The supplementary [recovery smoke](RECOVERY.md) used different, zero-priced registry entries and supplies no official price-ratio or held-out evidence.

@@ -36,11 +36,36 @@ Original frozen evaluation. Costs are harness-reported estimates, not independen
 
 ## Final interpretation
 
-All 15 trials completed with zero reward. Best was worse than A on zero of five paired tasks; all five pairs tied at zero. This is not evidence of quality preservation. Harbor job runtimes were A 8m 12s, B 1h 7m 18s, Best 2m 14s. B had one AgentTimeoutError and a missing receipt. Best made five stay decisions, zero switches, and recorded five first-call provider failures. A recorded five provider failure events and B four. Zero reported cost in Best reflects zero recorded usage, not successful savings.
+All 15 trials recorded zero rewards, including the B trial with an agent timeout. Best was worse than A on zero of five paired tasks; all five pairs tied at zero. This is not evidence of quality preservation. Harbor job runtimes were A 8m 12s, B 1h 7m 18s, Best 2m 14s. B had one AgentTimeoutError and a missing receipt. Best made five stay decisions, zero switches, and recorded five first-call provider failures. A recorded five provider failure events and B four. Zero reported cost in Best reflects zero recorded usage, not successful savings.
 
-## Prediction outcome review
+## Additional metrics derived from the original frozen run
 
-Original probabilities remain unchanged in PREDICTIONS.md. P1 (0.08): no floor violation observed. P2 (0.35): no provider-field decoding error established. P3 (0.55): estimate limitations observed, but stale pricing/cache-table causation is not established by failed calls. Full tuning-run causal review remains incomplete. If all three are adjudicated nonoccurrences, the conditional Brier score is (0.08² + 0.35² + 0.55²)/3 = 0.1438; this is not a verified final score.
+These are recomputed from the frozen reward files, trial timestamps and traces associated with implementation commit `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`.
 
-## Recompute from committed evidence
-Run `python3 scripts/audit-results.py` from the repository root. It reads only committed official reward files, trial timestamps and raw traces. It recomputes reported cost, pass count, cost/pass, cache ratio, median latency and receipt switch counts. Trial seconds are summed trial durations, not Harbor job elapsed time; job elapsed times are stated above. Null means unavailable or undefined, not zero. Derived decision records with outcome provenance are in `traces/decisions/`; original traces remain unchanged.
+| Arm | Pass rate | Input / cache read / cache write / output | Cache denominator | Median / p95 ms (samples) | Observed pacing ms | Sum of trial seconds | Traces / receipts |
+|---|---:|---|---:|---|---:|---:|---|
+| A | 0/5 | 80,050 / 167,554 / 0 / 4,553 | 247,604 | 3,039 / 15,382 (27) | 184,314 | 491.993 | 5/5 / 5/5 |
+| B | 0/5 | 47,438 / 3,328 / 0 / 835 | 50,766 | 842 / 1,559 (19) | 896,823 | 4,037.932 | 5/5 / 4/5 |
+| Best | 0/5 | 0 / 0 / 0 / 0 | 0 | 1,452 / 1,921 (5) | 0 | 134.756 | 5/5 / 5/5 |
+
+p95 uses nearest rank. Latency uses recorded assistant events, including errors, and excludes recorded pacing. A present trace with no wait events reports zero recorded pacing. A missing trace leaves pacing unavailable. B token and cost figures are observed subtotals because the pyinfra trial timed out with no final receipt. The cache denominator is uncached input plus cache-read and cache-write tokens. Best’s zero denominator leaves its cache-hit rate undefined. Best has zero successes and a zero recorded cost after five first-call errors. No arm has a defined cost per pass. All five Best/A reward pairs tie at zero, so there is no observed pair in which Best scores lower. Quality preservation, comparative time to solve, and savings per pass remain undefined or unestablished.
+
+Recorded model usage events are 27 Gemini for A, 19 Groq for B, and five Gemini errors for Best. The router traces do not establish effective thinking effort for these runs. The frozen Best registry rates per million tokens were Gemini input/read/write-estimator/output **1.50 / 0.15 / 1.50 / 9.00**, and Groq **0.17 / 0.09 / 0.17 / 0.36**. These are estimate inputs, including the historical write fallback, and have no invoice provenance. Observed cost components are in the per-task table above.
+
+### Five Best decisions
+
+All five recommendations were rules-engine stays on Gemini, with medium recommended effort, no policy overrides, no positive switch estimate, session spend zero at decision time, and first-call provider errors. No tool step or switch followed. The original trace format has no deadline/readiness fields.
+
+| Task | Projected USD | Outcome |
+|---|---:|---|
+| nesquena__hermes-webui-330_interface | 0.0106215 | Error, zero reported usage, reward 0 |
+| pyinfra-dev__pyinfra-1679_interface | 0.009843 | Error, zero reported usage, reward 0 |
+| copier-org__copier-2646 | 0.009843 | Error, zero reported usage, reward 0 |
+| olofk__fusesoc-776_interface | 0.009843 | Error, zero reported usage, reward 0 |
+| sigma67__ytmusicapi-909_interface | 0.009843 | Error, zero reported usage, reward 0 |
+
+## Recompute from raw evidence
+
+Run `python3 -B scripts/audit-results.py --summary` from the repository root. Omit `--summary` for per-task metrics, registry snapshots, coverage and joined decision evidence. A payload-hook record is a handoff observation. It does not confirm network dispatch. Null indicates missing or undefined data. Original traces and historical derived joins remain under `traces/`.
+
+For a later authorized run, use `--jobs PATH` with that run’s separate A/B/Best Harbor job directory. The resulting report labels external provenance. Use `--allow-partial` for explicit partial analysis. Duplicate or unknown trial IDs are rejected.

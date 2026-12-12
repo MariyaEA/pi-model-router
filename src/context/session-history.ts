@@ -46,6 +46,8 @@ export function restoreBranch(branch: Branch, openingCostUsd = 0, handoffId?: st
     if (entry.type === "compaction") {
       compactionId = entry.id;
       usage = entry.usage;
+    } else if (entry.type === "usage" || entry.type === "branch_summary") {
+      usage = entry.usage;
     } else if (entry.type === "message" && entry.message.role === "assistant") {
       usage = entry.message.usage;
       if (Array.isArray(entry.message.content)) {

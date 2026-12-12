@@ -1082,3 +1082,79 @@ describe("Pi 1.8.0 branch-local routing reconstruction", () => {
   });
 
 });
+
+it("reuses an observed prefix under a configured TTL and reconciles successful Pi usage", async () => {
+  vi.stubEnv("ROUTER_GEMINI_CACHE_TTL_MS", "10000");
+  let calls = 0;
+  const s = await fixture(() => {
+    const parts = ++calls === 1
+      ? [{ functionCall: { name: "write", args: { path: "cache-fixture.txt", content: "fixture" } } }]
+      : [{ text: "done" }];
+    return stream({
+      candidates: [{ index: 0, content: { role: "model", parts }, finishReason: "STOP" }],
+      usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 25, candidatesTokenCount: 5, totalTokenCount: 105 },
+    });
+  });
+  await s.session.prompt("Produce the cache fixture.");
+  const decision = s.records().filter(row => row.type === "decision").at(-1);
+  expect(decision.forecast).toMatchObject({ cacheMatch: true, modeledReuse: 25 });
+  expect(decision.decision.economics.stay.cachedReadTokens).toBe(25);
+  expect(s.records().filter(row => row.type === "usage").at(-1).reconciliation.absoluteUsd).toBeGreaterThanOrEqual(0);
+});
+
+it("accounts for a Pi auxiliary usage entry once, including when a session is reopened", async () => {
+  let record = true;
+  const s = await fixture(() => gemini(), {
+    persisted: true,
+    observe: pi => { pi.on("agent_settled", () => {
+      if (!record) return;
+      record = false;
+      pi.appendUsage({
+        kind: "cache_warm", provider: "google", model: frontier.id,
+        usage: {
+          input: 100, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 100,
+          cost: { total: 0.00015, input: 0.00015, output: 0, cacheRead: 0, cacheWrite: 0 },
+        },
+      });
+    }); },
+  });
+  await s.session.prompt("Record ordinary usage and a controlled auxiliary entry.");
+  const ordinary = s.records().find(row => row.type === "usage").usage.cost.total;
+  const file = s.session.sessionFile!;
+  await s.runtime.switchSession(file);
+  await s.session.prompt("Resume and check auxiliary accounting.");
+  expect(s.records().filter(row => row.type === "auxiliary_usage")).toHaveLength(1);
+  expect(s.records().filter(row => row.type === "decision").at(-1).signals.sessionCostUsd)
+    .toBeCloseTo(ordinary + 0.00015, 10);
+});
+
+it("accounts for the Pi tree-navigation summary once across live use and reopening", async () => {
+  let summary = false;
+  const s = await fixture(() => gemini([{ text: summary ? "Tree summary fixture" : "done" }], summary ? 85 : 5), {
+    persisted: true,
+  });
+  await s.session.prompt("Retained start");
+  const target = s.session.sessionManager.getLeafId()!;
+  await s.session.prompt("Branch being left");
+  summary = true;
+  const navigation = await s.session.navigateTree(target, { summarize: true });
+  summary = false;
+  expect(navigation.summaryEntry?.usage?.cost.total).toBeGreaterThan(0);
+  expect(s.records().filter(row => row.type === "auxiliary_usage" && row.category === "branch_summary")).toHaveLength(1);
+  const file = s.session.sessionFile!;
+  await s.runtime.switchSession(file);
+  await s.session.prompt("Resume the selected branch");
+  const decision = s.records().filter(row => row.type === "decision").at(-1);
+  const retainedCost = s.records().find(row => row.type === "usage").usage.cost.total;
+  expect(decision.signals.sessionCostUsd).toBeCloseTo(retainedCost + navigation.summaryEntry!.usage!.cost.total, 12);
+  expect(s.records().filter(row => row.type === "auxiliary_usage" && row.category === "branch_summary")).toHaveLength(1);
+});
+
+it.each(["pinned", "routed"] as const)("vetoes Pi cache warming for benchmark mode %s", async mode => {
+  vi.stubEnv("ROUTER_BENCHMARK", "1");
+  const s = await fixture(() => gemini(), { mode });
+  expect(await s.session.extensionRunner.emitCacheWarmingDecision({
+    type: "cache_warming_decision", action: "warm", warmCost: 0.01, missCost: 0.1, continuationProbability: 1,
+  })).toBe("stop");
+  expect(s.dispatches).toHaveLength(0);
+});

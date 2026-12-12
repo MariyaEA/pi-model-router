@@ -1,7 +1,6 @@
 """TRP2 adapter extending Harbor's installed Pi agent."""
 
 import os
-import shlex
 
 from harbor.agents.installed.pi import Pi
 
@@ -46,6 +45,7 @@ class RoutedPi(Pi):
             if name in os.environ:
                 env[name] = os.environ[name]
 
+        env["ROUTER_BENCHMARK"] = "1"
         env["ROUTER_TRACE"] = "/tmp/router-trace.jsonl"
 
         kwargs["env"] = env
