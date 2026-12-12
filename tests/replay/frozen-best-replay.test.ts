@@ -21,7 +21,7 @@ const heldout = JSON.parse(readFileSync(join(root, "benchmarks/heldout.json"), "
 
 const ASSUMPTIONS = [
   "Signals are the frozen Best decision signals, unchanged.",
-  "Pricing is the pinned Pi 1.8.0 registry through the current fromRegistryCost (implicit caching, unknown TTL, so cold).",
+  "Pricing is the pinned Pi 1.8.0 registry through the current fromRegistryCost (implicit caching, no TTL assumption, so cold).",
   "New input tokens are the frozen estimate's uncached input; output is the 1,000-token no-sample forecast used then and now.",
   "Both providers are assumed ready with the full 15,000 ms deadline and 5,000 ms response window; the frozen run recorded no readiness.",
   "Outcomes are the frozen rewards. Nothing was dispatched.",
