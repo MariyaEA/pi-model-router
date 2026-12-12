@@ -4,6 +4,8 @@ import os
 
 from harbor.agents.installed.pi import Pi
 
+from benchmarks.model_pools import router_environment
+
 
 class RoutedPi(Pi):
     async def install(self, environment):
@@ -31,24 +33,7 @@ class RoutedPi(Pi):
     async def exec_as_agent(
         self, environment, *args, **kwargs
     ):
-        env = dict(kwargs.get("env") or {})
-
-        for name in (
-            "GEMINI_API_KEY",
-            "GROQ_API_KEY",
-            "ROUTER_MODE",
-            "ROUTER_PIN_MODEL",
-            "ROUTER_PIN_EFFORT",
-            "ROUTER_MIN_RESPONSE_MS",
-            "ROUTER_ENGINE",
-        ):
-            if name in os.environ:
-                env[name] = os.environ[name]
-
-        env["ROUTER_BENCHMARK"] = "1"
-        env["ROUTER_TRACE"] = "/tmp/router-trace.jsonl"
-
-        kwargs["env"] = env
+        kwargs["env"] = router_environment(kwargs.get("env") or {}, os.environ)
 
         return await super().exec_as_agent(
             environment, *args, **kwargs

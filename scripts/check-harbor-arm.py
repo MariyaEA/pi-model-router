@@ -9,6 +9,8 @@ def main(directory, expected):
     trials = sorted(path for path in root.iterdir() if path.is_dir())
     if len(trials) != expected:
         raise ValueError(f"STOP: expected {expected} trials in {root}, found {len(trials)}")
+    launch_path = root.parent / "provenance.json"
+    launch = json.loads(launch_path.read_text()) if launch_path.is_file() else {}
     identities = set()
     for trial in trials:
         result = json.loads((trial / "result.json").read_text())
@@ -27,8 +29,13 @@ def main(directory, expected):
         if any(event["type"] in ("provider_failure", "turn_timeout", "invalid_usage",
                                  "budget_or_policy_block") for event in events):
             raise ValueError(f"STOP: inspect provider/policy failure in {trace}")
-        if not any(event["type"] == "receipt" for event in events):
+        receipts = [event for event in events if event["type"] == "receipt"]
+        if not receipts:
             raise ValueError(f"STOP: missing receipt in {trace}")
+        if launch.get("model_pool") == "recovery" and any(
+            receipt.get("modelPool") != "recovery" or receipt.get("reportedCostUsd") != 0 for receipt in receipts
+        ):
+            raise ValueError(f"STOP: recovery pool or zero cost not confirmed in {trace}")
     if expected == 5:
         manifest = json.loads((Path(__file__).resolve().parents[1] / "benchmarks/heldout.json").read_text())
         if {identity.split("/")[-1] for identity in identities} != set(manifest["tasks"]):

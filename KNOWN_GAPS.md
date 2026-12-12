@@ -40,6 +40,7 @@ The bullets and evaluation notes below describe the historical frozen submission
 - Offline runtime extraction and architecture compatibility depend on the environment; extraction into /usr/local may affect existing tools.
 - Public Harbor network policy ignores run-specific host allowlists; do not claim restricted egress.
 - `/route off` does not automatically restore the original model.
+- Recovery vetoes compaction and tree summaries, so recovery sessions cannot reduce context and fail at the context limit. B’s `medium` effort is not transmitted to NVIDIA. Equal zero recovery tariffs prevent cost-driven downgrades; only mandatory escalation (P02 or economy-to-frontier) and latency-fallback switches remain.
 - Previous smoke evidence predates the final freeze; it is not proof of final-build behavior.
 
 ## Final evaluation update

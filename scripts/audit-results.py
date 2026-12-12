@@ -208,7 +208,12 @@ def report(runs, traces=None, allow_partial=False):
     result = {"provenance": {"kind": "frozen" if traces else "external Harbor run",
                             "evaluated_commit": FROZEN_COMMIT if traces else None}, "arms": {}}
     if not traces:
-        result["provenance"]["launch_manifest"] = read_json(runs / "provenance.json")
+        launch = read_json(runs / "provenance.json")
+        result["provenance"]["launch_manifest"] = launch
+        if launch and launch.get("model_pool") == "recovery":
+            if launch.get("evaluation_kind") != "recovery_diagnostic":
+                raise ValueError("Recovery held-out results require diagnostic provenance")
+            result["provenance"]["kind"] = "recovery diagnostic (not official evaluation)"
     for config in CONFIGS:
         rows = {}
         bases = sorted(path for path in (runs / config).glob("*") if path.is_dir())
@@ -219,6 +224,16 @@ def report(runs, traces=None, allow_partial=False):
                 raise ValueError(f"Extra, unidentified or duplicate trial: {config}/{base.name}")
             trace_path = traces / config / f"{task}.jsonl" if traces else base / "artifacts/tmp/router-trace.jsonl"
             rows[task] = trial(config, task, base, trace_path)
+            receipt = rows[task]["receipt"]
+            if not traces and receipt and receipt.get("modelPool") == "recovery" and (
+                not launch or launch.get("model_pool") != "recovery"
+            ):
+                raise ValueError("Recovery receipt requires a recovery diagnostic launch manifest")
+            if not traces and launch and launch.get("model_pool") == "recovery":
+                if receipt is not None and receipt.get("modelPool") != "recovery":
+                    rows[task]["issues"].append("Receipt does not confirm recovery pool")
+                if (rows[task]["cost_usd"]["total"] or 0) > 0:
+                    rows[task]["issues"].append("Recovery returned nonzero reported cost")
         if traces:
             extra = {path.stem for path in (traces / config).glob("*.jsonl")} - set(rows)
             if extra:

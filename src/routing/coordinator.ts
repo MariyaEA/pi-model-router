@@ -6,7 +6,7 @@ import type {
   PolicyDecision,
 } from "../types.js";
 
-import { ALLOWED_MODELS, modelKey } from "../models.js";
+import { ORIGINAL_POOL, modelKey, type ModelPool } from "../models.js";
 import { enforcePolicy } from "../policy/enforce.js";
 import { POLICY } from "../policy/config.js";
 
@@ -55,7 +55,8 @@ export type RoutingDecision = RoutingDecisionDetails & (
 
 export class RoutingCoordinator {
   constructor(
-    private readonly engine: DecisionEngine
+    private readonly engine: DecisionEngine,
+    private readonly pool: ModelPool = ORIGINAL_POOL
   ) {}
 
   async decide(
@@ -63,7 +64,7 @@ export class RoutingCoordinator {
   ): Promise<RoutingDecision> {
     const { signals, pricing } = input;
     const proposed = await this.engine.recommend(signals);
-    const policy = enforcePolicy(signals, proposed);
+    const policy = enforcePolicy(signals, proposed, this.pool);
     const current = signals.currentModel;
     const candidate = policy.recommendation.model;
     const base = { engine: this.engine.name, proposed, policy };
@@ -113,13 +114,13 @@ export class RoutingCoordinator {
         : policy.switchAllowed ? economics.reason : "Retain current model";
 
     if (!requiredSwitch && selectedModel === current && !canDispatch(current)) {
-      const alternate = ALLOWED_MODELS.find(model => modelKey(model) !== modelKey(current));
+      const alternate = this.pool.allowed.find(model => modelKey(model) !== modelKey(current));
       const alternatePricing = alternate && pricing[modelKey(alternate)];
       if (alternate && alternatePricing && canDispatch(alternate)) {
         const alternatePolicy = enforcePolicy(signals, {
           ...proposed, model: alternate, effort: "medium",
           reason: "Current provider lacks response headroom",
-        });
+        }, this.pool);
         if (!alternatePolicy.blocked && modelKey(alternatePolicy.recommendation.model) === modelKey(alternate)) {
           selectedModel = alternate;
           selectedPolicy = alternatePolicy;

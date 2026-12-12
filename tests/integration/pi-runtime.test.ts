@@ -9,11 +9,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { getModel } from "@earendil-works/pi-ai/compat";
 import { installRouter } from "../../extensions/router.ts";
-import { FRONTIER_MODEL, modelKey } from "../../src/models.ts";
+import { FRONTIER_MODEL, modelKey, selectModelPool } from "../../src/models.ts";
 import { POLICY } from "../../src/policy/config.ts";
 
 const frontier = getModel("google", "gemini-3.5-flash");
 const economy = getModel("groq", "openai/gpt-oss-20b");
+const recoveryFrontier = getModel("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free");
+const recoveryEconomy = getModel("nvidia", "z-ai/glm-5.3-flash");
 const directories: string[] = [];
 const sessions: AgentSession[] = [];
 
@@ -49,7 +51,10 @@ function groq(toolPath?: string) {
 
 type Transport = (url: string, signal: AbortSignal | null | undefined) => Response | Promise<Response>;
 interface FixtureOptions {
-  model?: typeof frontier | typeof economy;
+  model?: typeof frontier | typeof economy | typeof recoveryFrontier | typeof recoveryEconomy;
+  pool?: "original" | "recovery";
+  usePoolPacing?: boolean;
+  fileExtension?: boolean;
   deadlineMs?: number;
   minimumResponseMs?: number;
   now?: () => number;
@@ -77,6 +82,11 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
   vi.stubEnv("GEMINI_API_KEY", "local-test-key");
   vi.stubEnv("GROQ_API_KEY", options.groqAuth === false ? undefined : "local-test-key");
   vi.stubEnv("ROUTER_TRACE", trace);
+  vi.stubEnv("ROUTER_MODEL_POOL", options.pool);
+  if (options.pool === "recovery") {
+    vi.stubEnv("OPENROUTER_API_KEY", "local-test-key");
+    vi.stubEnv("NVIDIA_API_KEY", "local-test-key");
+  }
   vi.stubEnv("ROUTER_ENGINE", options.engine ?? "rules");
   vi.stubEnv("ROUTER_MODE", options.mode ?? "routed");
   const model = options.model ?? frontier;
@@ -106,16 +116,18 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
     deadlineMs: options.deadlineMs,
     minimumResponseMs: options.minimumResponseMs ?? (options.deadlineMs === undefined ? undefined : 1),
     now: options.now,
-    providerIntervalMs: provider => typeof options.intervalMs === "function" ? options.intervalMs(provider) : options.intervalMs ?? 0,
+    providerIntervalMs: options.usePoolPacing ? undefined : provider => typeof options.intervalMs === "function" ? options.intervalMs(provider) : options.intervalMs ?? 0,
   });
   const runtime = await createAgentSessionRuntime(async target => {
-    const extensionFactories = options.omitChildRouter && target.sessionStartEvent?.reason === "new"
+    const extensionFactories = options.fileExtension || (options.omitChildRouter && target.sessionStartEvent?.reason === "new")
       ? []
       : options.observe ? [options.observe, routerFactory] : [routerFactory];
     const services = await createAgentSessionServices({
       cwd: target.cwd, agentDir: target.agentDir, settingsManager,
       resourceLoaderOptions: {
         extensionFactories,
+        additionalExtensionPaths: options.fileExtension
+          ? [new URL("../../extensions/router.ts", import.meta.url).pathname] : [],
         noSkills: true,
         systemPrompt: options.systemPrompt,
       },
@@ -1157,4 +1169,162 @@ it.each(["pinned", "routed"] as const)("vetoes Pi cache warming for benchmark mo
     type: "cache_warming_decision", action: "warm", warmCost: 0.01, missCost: 0.1, continuationProbability: 1,
   })).toBe("stop");
   expect(s.dispatches).toHaveLength(0);
+});
+
+describe("recovery pool with intercepted Pi transport", () => {
+  it("keeps original selection as the default and rejects unknown pools", () => {
+    expect(selectModelPool("original").allowed.map(modelKey)).toEqual([
+      "google/gemini-3.5-flash", "groq/openai/gpt-oss-20b",
+    ]);
+    expect(selectModelPool("recovery").allowed.map(modelKey)).toEqual([
+      "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/z-ai/glm-5.3-flash",
+    ]);
+    vi.stubEnv("ROUTER_MODEL_POOL", "unknown");
+    expect(() => installRouter({} as Parameters<typeof installRouter>[0])).toThrow("Unknown ROUTER_MODEL_POOL");
+  });
+
+  it.each([recoveryFrontier, recoveryEconomy])("pins recovery model and medium effort for $provider", async model => {
+    const s = await fixture(() => groq(), { pool: "recovery", model, mode: "pinned", fileExtension: true });
+    await s.session.prompt("Pinned request");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.payloads[0]).toMatchObject({ model: model.id });
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "provider_request", model: modelKey(model), effort: "medium", modelPool: "recovery",
+    }));
+    if (model.provider === "openrouter") expect(s.payloads[0]).toMatchObject({
+      provider: { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0 } },
+    });
+    await s.session.setModel(frontier);
+    await s.session.prompt("Drift outside the recovery pool");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records()).toContainEqual(expect.objectContaining({ code: "pin_mismatch" }));
+  });
+
+  it.each(["rules", "adaptive"] as const)("keeps zero-cost stay and enforces the floor under %s", async engine => {
+    let calls = 0;
+    const s = await fixture(url => {
+      if (url.includes("nvidia.com")) return groq("payments/recovery.txt");
+      calls++;
+      return groq(calls <= 3 ? `recovery-${calls}.txt` : undefined);
+    }, { pool: "recovery", model: recoveryFrontier, engine });
+    await s.session.prompt("Make three successful tool steps");
+    expect(s.records().filter(row => row.type === "decision").at(-1)).toMatchObject({
+      modelPool: "recovery",
+      decision: { action: "stay", proposed: { model: { provider: "nvidia" } },
+        economics: { preferSwitch: false, stay: { totalUsd: 0 }, switch: { totalUsd: 0 } } },
+    });
+    expect(s.dispatches.every(url => url.includes("openrouter.ai"))).toBe(true);
+    await s.session.setModel(recoveryEconomy);
+    await s.session.prompt("Attempt protected work");
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "decision", decision: expect.objectContaining({
+        action: "switch", policy: expect.objectContaining({ appliedRules: ["P02"] }),
+      }),
+    }));
+    expect(s.session.model?.provider).toBe("openrouter");
+  });
+
+  it("applies recovery pacing against the deadline and leaves unknown cache TTL cold", async () => {
+    let time = 0;
+    const s = await fixture(() => groq(), {
+      pool: "recovery", model: recoveryFrontier, usePoolPacing: true, deadlineMs: 7000,
+      minimumResponseMs: 3000, now: () => time,
+    });
+    await s.session.prompt("Establish recovery pacing history");
+    await s.session.prompt("Following request has insufficient headroom");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records().filter(row => row.type === "decision").at(-1)).toMatchObject({
+      forecast: { cache: { [modelKey(recoveryFrontier)]: { ttlMs: null } } },
+      decision: { action: "block", blockCode: "provider_not_ready",
+        dispatch: { eligibleAtMs: { openrouter: 5000, nvidia: 0 } } },
+    });
+    time = 5000;
+    await s.session.prompt("Eligible again");
+    expect(s.dispatches).toHaveLength(2);
+  });
+  it("blocks a recovery payload with an injected alternate model before transport", async () => {
+    const s = await fixture(() => { throw new Error("Unexpected recovery dispatch"); }, {
+      pool: "recovery", model: recoveryFrontier, mode: "pinned",
+      observe: pi => { pi.on("before_provider_request", event => ({
+        ...(event.payload as object), models: ["unapproved/model"],
+      })); },
+    });
+    await s.session.prompt("Reject alternate models");
+    expect(s.dispatches).toEqual([]);
+    expect(s.records()).toContainEqual(expect.objectContaining({ code: "recovery_request_mismatch" }));
+  });
+
+  it.each([
+    ["endpoint", { baseUrl: "https://proxy.invalid/v1" }],
+    ["tariff", {
+      baseUrl: recoveryEconomy.baseUrl, apiKey: "$NVIDIA_API_KEY", api: "openai-completions" as const,
+      models: [{
+        id: recoveryEconomy.id, name: recoveryEconomy.name, reasoning: true, input: ["text" as const],
+        cost: { input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: recoveryEconomy.contextWindow, maxTokens: recoveryEconomy.maxTokens,
+        compat: recoveryEconomy.compat,
+      }],
+    }],
+  ])("blocks every recovery mode before transport when the %s registry entry is unsafe", async (_kind, config) => {
+    for (const mode of ["routed", "pinned"] as const) {
+      let entry: { baseUrl: string; cost: { input: number } } | undefined;
+      const s = await fixture(() => { throw new Error("Unexpected recovery dispatch"); }, {
+        pool: "recovery", model: recoveryFrontier, mode,
+        observe: pi => {
+          pi.registerProvider("nvidia", config);
+          pi.on("turn_start", (_event, ctx) => { entry = ctx.modelRegistry.find(recoveryEconomy.provider, recoveryEconomy.id); });
+        },
+      });
+      await s.session.prompt("Unsafe recovery registry");
+      expect(entry && (entry.baseUrl !== recoveryEconomy.baseUrl || entry.cost.input > 0)).toBe(true);
+      expect(s.dispatches).toEqual([]);
+      expect(s.records()).toContainEqual(expect.objectContaining({ code: "recovery_registry_mismatch" }));
+    }
+  });
+
+  it.each(["routed", "pinned"] as const)("stops %s recovery after a nonzero reported cost", async mode => {
+    const s = await fixture(() => stream({
+      id: "fixture", choices: [{ index: 0, delta: { content: "done" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 50, completion_tokens: 5, total_tokens: 55, cost: 0.0001, is_byok: false },
+    }), { pool: "recovery", model: recoveryFrontier, mode });
+    await s.session.prompt("Provider reports a charge");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records().find(row => row.type === "usage")).toMatchObject({ usage: { cost: { total: 0.0001 } } });
+    expect(s.records()).toContainEqual(expect.objectContaining({ code: "recovery_nonzero_usage" }));
+    await s.session.prompt("No further recovery request");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records().filter(row => row.code === "recovery_nonzero_usage")).toHaveLength(2);
+  });
+
+  it("vetoes recovery compaction before its summary request", async () => {
+    const s = await fixture(() => groq(), { pool: "recovery", model: recoveryFrontier, keepRecentTokens: 65 });
+    await s.session.prompt("OLD_CONTEXT_SENTINEL " + "history ".repeat(80));
+    await s.session.prompt("Middle history " + "details ".repeat(80));
+    await s.session.prompt("Retained request");
+    const dispatched = s.dispatches.length;
+    await expect(s.session.compact()).rejects.toThrow("Compaction cancelled");
+    expect(s.dispatches).toHaveLength(dispatched);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "budget_or_policy_block", code: "recovery_summary_vetoed", source: "compaction",
+    }));
+    expect(s.records().filter(row => row.type === "compaction")).toEqual([]);
+  });
+
+  it("vetoes recovery tree summaries but allows navigation without a summary", async () => {
+    const s = await fixture(() => groq(), { pool: "recovery", model: recoveryFrontier, persisted: true });
+    await s.session.prompt("Retained start");
+    const target = s.session.sessionManager.getLeafId()!;
+    await s.session.prompt("Branch being left");
+    const dispatched = s.dispatches.length;
+    expect(await s.session.navigateTree(target, { summarize: true })).toMatchObject({ cancelled: true });
+    expect(s.dispatches).toHaveLength(dispatched);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "budget_or_policy_block", code: "recovery_summary_vetoed", source: "tree_summary",
+    }));
+    const plain = await s.session.navigateTree(target, { summarize: false });
+    expect(plain.cancelled).toBe(false);
+    expect(s.session.sessionManager.getLeafId()).toBe(target);
+    expect(s.dispatches).toHaveLength(dispatched);
+  });
+
 });

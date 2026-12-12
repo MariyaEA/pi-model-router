@@ -6,14 +6,23 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
+import json
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from benchmarks.model_pools import resolve_pool
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-credentials", action="store_true")
     args = parser.parse_args()
+    try:
+        name, pool = resolve_pool()
+    except ValueError as error:
+        parser.error(str(error))
+    print(f"Model pool: {name}")
     failures = []
     for command, expected in [
         ([str(ROOT / "node_modules/.bin/pi"), "--version"], "1.8.0"),
@@ -29,18 +38,20 @@ def main():
             failures.append(f"Expected {expected} from {command[0]}")
     catalog = subprocess.run(["node", "--input-type=module", "-e", """
         import { getModel } from '@earendil-works/pi-ai/compat';
-        for (const [provider, id] of [
-            ['google', 'gemini-3.5-flash'], ['groq', 'openai/gpt-oss-20b']
-        ]) {
+        for (const {provider, id, baseUrl} of JSON.parse(process.argv[1])) {
             const model = getModel(provider, id);
-            if (!model || !model.reasoning) process.exitCode = 1;
+            if (!model || !model.reasoning ||
+                (baseUrl && (model.baseUrl !== baseUrl ||
+                    !['input', 'output', 'cacheRead', 'cacheWrite'].every(key => model.cost[key] === 0)))) {
+                process.exitCode = 1;
+            }
             else console.log(provider + '/' + id + ' registered locally; registry rates ' +
                 JSON.stringify(model.cost));
         }
-    """], cwd=ROOT, capture_output=True, text=True, check=False)
+    """, json.dumps(list(pool.values()))], cwd=ROOT, capture_output=True, text=True, check=False)
     print(catalog.stdout.strip())
     if catalog.returncode:
-        failures.append("Pinned Pi catalog is missing an official model or its reasoning capability")
+        failures.append("Selected Pi catalog models, reasoning support, endpoints or recovery zero tariffs failed validation")
     if not shutil.which("docker"):
         failures.append("Missing Docker CLI")
     for architecture, machine in [("aarch64", 183), ("x86_64", 62)]:
@@ -59,7 +70,7 @@ def main():
                     pass
         except (OSError, EOFError, KeyError, tarfile.TarError) as error:
             failures.append(f"{archive.name}: {error}")
-    for name in ("GEMINI_API_KEY", "GROQ_API_KEY"):
+    for name in (model["credential"] for model in pool.values()):
         present = bool(os.environ.get(name, "").strip())
         print(f"{name}: {'present' if present else 'absent'}")
         if args.require_credentials and not present:

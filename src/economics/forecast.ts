@@ -1,9 +1,10 @@
+import { modelKey, ORIGINAL_POOL, type ModelPool } from "../models.js";
 import { contextFingerprint } from "../context/integrity.ts";
 import { estimateCall, type CallEstimate, type ModelPricing } from "./estimator.ts";
 
 export const FORECAST_VERSION = "1";
 
-export function cacheAssumptions() {
+export function cacheAssumptions(pool: ModelPool = ORIGINAL_POOL) {
   function read(name: string, adapterEvidence: string) {
     const raw = process.env[name];
     const ttlMs = raw === undefined ? null : Number(raw);
@@ -12,10 +13,9 @@ export function cacheAssumptions() {
     }
     return { ttlMs, provenance: raw === undefined ? "unknown" : `operator assumption: ${name}`, adapterEvidence };
   }
-  return {
-    "google/gemini-3.5-flash": read("ROUTER_GEMINI_CACHE_TTL_MS", "Pi 1.8.0 Google cachedContentTokenCount"),
-    "groq/openai/gpt-oss-20b": read("ROUTER_GROQ_CACHE_TTL_MS", "Pi 1.8.0 OpenAI-compatible cached token fields"),
-  };
+  return Object.fromEntries(pool.providers.map(model =>
+    [modelKey(model), read(model.ttlVariable, model.cacheEvidence)]
+  ));
 }
 
 export function logicalPrefix(instructions: string, tools: string, messages: readonly unknown[]) {

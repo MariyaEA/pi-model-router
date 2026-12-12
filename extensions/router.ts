@@ -27,8 +27,8 @@ import { TraceRecorder } from
   "../src/observability/trace.ts";
 
 import {
-  ALLOWED_MODELS,
-  FRONTIER_MODEL,
+  selectModelPool,
+  recoveryRegistryIsSafe,
   modelKey,
 } from "../src/models.ts";
 
@@ -92,16 +92,14 @@ interface RouterOptions {
   providerIntervalMs?: (provider: string) => number;
 }
 
-const providerIntervalMs = (provider: string) =>
-  provider === "google" ? 13000 : provider === "groq" ? 65000 : 0;
-
 export default function router(pi: ExtensionAPI) {
   installRouter(pi);
 }
 
 export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
+  const pool = selectModelPool();
   const state = new RuntimeState();
-  const cache = cacheAssumptions();
+  const cache = cacheAssumptions(pool);
   const outputSamples = new Map<string, number[]>();
   let pendingPrefix: ReturnType<typeof logicalPrefix> | undefined;
   let observedCache: { sessionId: string; model: string; prefix: ReturnType<typeof logicalPrefix>; at: number; read: number } | undefined;
@@ -114,7 +112,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     throw new Error("ROUTER_MIN_RESPONSE_MS must be a positive integer within the turn deadline");
   }
   const engineName = process.env.ROUTER_ENGINE || "rules";
-  const coordinator = new RoutingCoordinator(createEngine(engineName));
+  const coordinator = new RoutingCoordinator(createEngine(engineName, pool), pool);
   const trace = new TraceRecorder(process.env.ROUTER_TRACE || "/tmp/router-trace.jsonl");
   const configuredMode = process.env.ROUTER_MODE ??
     (process.env.ROUTER_ENABLED === "false" ? "manual" : "routed");
@@ -125,7 +123,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   const pin = process.env.ROUTER_PIN_MODEL;
   const pinEffort = process.env.ROUTER_PIN_EFFORT;
   if (mode === "pinned" && (
-    !ALLOWED_MODELS.some(model => modelKey(model) === pin) ||
+    !pool.allowed.some(model => modelKey(model) === pin) ||
     !pinEffort || !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(pinEffort)
   )) {
     throw new Error("Pinned mode requires an allowlisted model and an explicit thinking level");
@@ -136,6 +134,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   let transitioning = false;
   let blocked = false;
   let invalidUsage = false;
+  let recoveryCharged = false;
   let callId = 0;
   let deadline: TurnDeadline | undefined;
   let retryPending = false;
@@ -168,7 +167,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       accountedAuxiliary.add(entry.id);
       const usage = entry.usage;
       const valid = usage && validUsage(usage) && Number.isFinite(sessionCost + usage.cost.total) &&
-        Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total);
+        Number.isFinite(state.snapshot(pool.frontier).sessionCostUsd + usage.cost.total);
       if (valid && usage) {
         if (mode !== "pinned") state.recordCost(usage.cost.total);
         sessionCost += usage.cost.total;
@@ -240,7 +239,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   function eligibleDispatchAt(provider: string, checkedAtMs: number): number {
     const previous = lastProviderRequest.get(provider);
     if (previous === undefined) return checkedAtMs;
-    const intervalMs = (options.providerIntervalMs ?? providerIntervalMs)(provider);
+    const intervalMs = options.providerIntervalMs?.(provider) ?? pool.providers.find(item => item.provider === provider)?.intervalMs ?? 0;
     return Math.max(checkedAtMs, previous + intervalMs);
   }
 
@@ -275,11 +274,14 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       enabled: mode === "routed",
       mode,
       policyVersion: POLICY.version,
+      modelPool: pool.name,
+      allowedModels: pool.allowed.map(modelKey),
+      pinnedACounterfactualModel: modelKey(pool.frontier),
       calls: callId,
       switches,
       modelMix,
       reportedCostUsd: sessionCost,
-      taskCostUsd: mode === "pinned" ? null : state.snapshot(FRONTIER_MODEL).sessionCostUsd,
+      taskCostUsd: mode === "pinned" ? null : state.snapshot(pool.frontier).sessionCostUsd,
       pinnedAEstimatedCostUsd: pinnedAEstimate,
       reportedAssistantUsageCostUsd: assistantCost,
       missingUsage,
@@ -289,7 +291,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       cacheAssumptions: cache,
       latencyPolicy: { deadlineMs: limitMs, minimumResponseMs },
       estimatedBudgetRemainingUsd: mode === "routed" && !invalidUsage
-        ? Math.max(0, POLICY.sessionCostCeilingUsd - state.snapshot(FRONTIER_MODEL).sessionCostUsd) : null,
+        ? Math.max(0, POLICY.sessionCostCeilingUsd - state.snapshot(pool.frontier).sessionCostUsd) : null,
       estimatedCounterfactualDifferenceUsd: inputTokens > 0 ? pinnedAEstimate - assistantCost : null,
       forecastVersion: FORECAST_VERSION,
       cacheHitRate: inputTokens > 0
@@ -333,7 +335,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       invalidHandoff = true;
       trace.write("subtask_initialization_failed", { sessionId, stage: "session_start" });
     }
-    trace.write("session_start", { sessionId, cacheWarmingVeto: process.env.ROUTER_BENCHMARK === "1", ...receipt() });
+    trace.write("session_start", { sessionId, cacheWarmingVeto: process.env.ROUTER_BENCHMARK === "1" || pool.name === "recovery", ...receipt() });
   });
 
   pi.on("session_tree", (_event, ctx) => {
@@ -343,7 +345,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   });
 
   pi.on("cache_warming_decision", () => {
-    if (process.env.ROUTER_BENCHMARK === "1") return { action: "stop" };
+    if (process.env.ROUTER_BENCHMARK === "1" || pool.name === "recovery") return { action: "stop" };
   });
 
   pi.on("model_select", (_event, ctx) => {
@@ -355,6 +357,29 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     if (mode !== "pinned" && !mutatingSelection && !transitioning && engineerSelection) {
       engineerSelection.effort = event.level;
     }
+  });
+
+  function recoveryConfigurationValid(ctx: ExtensionContext): boolean {
+    return pool.name === "original" || pool.allowed.every(ref => {
+      const model = ctx.modelRegistry.find(ref.provider, ref.id);
+      return !!model && recoveryRegistryIsSafe(pool, model);
+    });
+  }
+
+  // Pi 1.8.0 sends compaction and branch-summary requests outside before_provider_request,
+  // so the recovery price guard cannot be applied to them. Recovery vetoes them outright.
+  function vetoRecoverySummary(source: "compaction" | "tree_summary") {
+    if (pool.name !== "recovery") return;
+    trace.write("budget_or_policy_block", {
+      callId, sessionId, modelPool: pool.name, code: "recovery_summary_vetoed", source,
+      reason: "Recovery summary requests bypass the zero-price request guard",
+    });
+    return { cancel: true };
+  }
+
+  pi.on("session_before_compact", () => vetoRecoverySummary("compaction"));
+  pi.on("session_before_tree", event => {
+    if (event.preparation.userWantsSummary) return vetoRecoverySummary("tree_summary");
   });
 
   function matchesPin(ctx: ExtensionContext): boolean {
@@ -374,6 +399,14 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     }
     if (transitioning) {
       block(ctx, "mode_transition", "Routing mode transition in progress");
+      return;
+    }
+    if (!recoveryConfigurationValid(ctx)) {
+      block(ctx, "recovery_registry_mismatch", "Recovery requires the selected endpoints and explicit zero registry tariffs");
+      return;
+    }
+    if (recoveryCharged) {
+      block(ctx, "recovery_nonzero_usage", "Recovery stopped after a nonzero reported cost");
       return;
     }
     if (mode === "pinned") {
@@ -404,7 +437,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       turn = deadline;
     }
 
-    const current = ALLOWED_MODELS.find(
+    const current = pool.allowed.find(
       model => model.provider === ctx.model?.provider && model.id === ctx.model?.id
     );
     if (!current) {
@@ -432,7 +465,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       const pricing: Record<string, ModelPricing> = {};
       const writeTariffSource: Record<string, string> = {};
 
-      for (const ref of ALLOWED_MODELS) {
+      for (const ref of pool.allowed) {
         const model = ctx.modelRegistry.find(
           ref.provider,
           ref.id
@@ -440,7 +473,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
         if (model) {
           try {
-            pricing[modelKey(ref)] = fromRegistryCost(model.cost, cache[modelKey(ref) as keyof typeof cache]?.ttlMs ?? 0, true);
+            pricing[modelKey(ref)] = fromRegistryCost(model.cost, cache[modelKey(ref)]?.ttlMs ?? 0, true);
             writeTariffSource[modelKey(ref)] = model.cost.cacheWrite === undefined ? "missing: input tariff fallback" : "registry";
           } catch {
             block(ctx, "invalid_pricing", `Invalid registry pricing for ${modelKey(ref)}`);
@@ -463,7 +496,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         !!observedCache && matchesPrefix(observedCache.prefix, pendingPrefix);
       const modeledReuse = cacheMatch && observedCache ? Math.min(contextTokens, observedCache.read) : 0;
       const modeledAge = cacheMatch && observedCache ? now() - observedCache.at : null;
-      const forecasts = Object.fromEntries(ALLOWED_MODELS.map(ref => {
+      const forecasts = Object.fromEntries(pool.allowed.map(ref => {
         const key = modelKey(ref);
         return [key, forecastOutput(outputSamples.get(key) ?? [])];
       }));
@@ -479,7 +512,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
             checkedAtMs,
             deadlineAtMs: turn.deadlineAtMs,
             minimumResponseMs,
-            eligibleAtMs: Object.fromEntries(ALLOWED_MODELS.map(({ provider }) =>
+            eligibleAtMs: Object.fromEntries(pool.allowed.map(({ provider }) =>
               [provider, eligibleDispatchAt(provider, checkedAtMs)]
             )),
           };
@@ -490,7 +523,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
       lastDecision = { callId, action: decision.action, reason: decision.reason, selectedModel: modelKey(decision.selectedModel) };
       trace.write("decision", {
-        callId, sessionId, compactionId, taskId: process.env.ROUTER_TASK_ID ?? null,
+        callId, sessionId, compactionId, modelPool: pool.name, taskId: process.env.ROUTER_TASK_ID ?? null,
         signals,
         pricing,
         forecast: { version: FORECAST_VERSION, policyVersion: POLICY.version, pricingSource: "Pi model registry",
@@ -593,7 +626,27 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       block(ctx, "pin_mismatch", "Benchmark pin changed before dispatch");
       return;
     }
-    const fingerprint = contextFingerprint(event.payload);
+    let payload = event.payload;
+    if (pool.name === "recovery") {
+      const model = ctx.model;
+      if (!model || !recoveryRegistryIsSafe(pool, model) || !recoveryConfigurationValid(ctx) ||
+          !payload || typeof payload !== "object" ||
+          !("model" in payload) || payload.model !== model.id || "models" in payload) {
+        block(ctx, "recovery_request_mismatch", "Recovery request diverged from the configured zero-price model or endpoint");
+        return;
+      }
+      if (model.provider === "openrouter") {
+        const provider = "provider" in payload && payload.provider && typeof payload.provider === "object"
+          ? payload.provider : {};
+        payload = {
+          ...payload,
+          provider: { ...provider, allow_fallbacks: false, max_price: {
+            prompt: 0, completion: 0, image: 0, audio: 0, request: 0,
+          } },
+        };
+      }
+    }
+    const fingerprint = contextFingerprint(payload);
     const turn = deadline;
     if (mode === "routed" && turn?.active) {
       if (!turn.check("before_dispatch")) return;
@@ -609,9 +662,11 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       effort: ctx.thinkingLevel ?? null,
       sessionId, compactionId,
       dispatchEvidence: "payload_handoff",
+      modelPool: pool.name,
       fingerprint,
-      mutation: "none",
+      mutation: payload === event.payload ? "none" : "recovery_price_guard",
     });
+    if (payload !== event.payload) return payload;
   });
 
   pi.on("tool_call", (event, ctx) => {
@@ -629,7 +684,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       for (const path of protectedShellPaths(input.command)) recordPath(path);
     }
 
-    const current = ALLOWED_MODELS.find(
+    const current = pool.allowed.find(
       model => model.provider === ctx.model?.provider && model.id === ctx.model?.id
     );
     if (!current || (
@@ -679,7 +734,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
     const usage = message.usage;
     if (!validUsage(usage) || !Number.isFinite(sessionCost + usage.cost.total) ||
-        !Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total)) {
+        !Number.isFinite(state.snapshot(pool.frontier).sessionCostUsd + usage.cost.total)) {
       markInvalidUsage();
       missingUsage++;
       trace.write("invalid_usage", { callId, model: `${message.provider}/${message.model}` });
@@ -714,8 +769,8 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     modelMix[key] = (modelMix[key] ?? 0) + 1;
 
     const frontier = ctx.modelRegistry.find(
-      FRONTIER_MODEL.provider,
-      FRONTIER_MODEL.id
+      pool.frontier.provider,
+      pool.frontier.id
     );
 
     if (frontier) {
@@ -738,6 +793,11 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       effort: message.thinkingLevel ?? ctx.thinkingLevel ?? null,
       stopReason: message.stopReason,
     });
+    if (pool.name === "recovery" && usage.cost.total > 0) {
+      recoveryCharged = true;
+      markInvalidUsage();
+      if (!blocked) block(ctx, "recovery_nonzero_usage", "Recovery returned nonzero reported cost");
+    }
   });
 
   pi.on("agent_settled", (_event, ctx) => {
@@ -796,7 +856,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
           return;
         }
         const parentId = ctx.sessionManager.getSessionId();
-        const parent = state.snapshot(FRONTIER_MODEL);
+        const parent = state.snapshot(pool.frontier);
         const paths = [...new Set([...parent.touchedPaths.filter(isProtectedPath), ...spec.relevantFiles])];
         trace.write("subtask_requested", {
           sessionId: parentId, handoffId: id, specificationHash: contextFingerprint(spec),

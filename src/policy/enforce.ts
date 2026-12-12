@@ -1,8 +1,8 @@
 import { POLICY } from "./config.js";
 
 import {
-  FRONTIER_MODEL,
-  ALLOWED_MODELS,
+  ORIGINAL_POOL,
+  type ModelPool,
   modelKey,
 } from "../models.js";
 
@@ -29,17 +29,18 @@ export function protectedShellPaths(command: string): string[] {
 
 export function enforcePolicy(
   signals: RoutingSignals,
-  proposed: EngineRecommendation
+  proposed: EngineRecommendation,
+  pool: ModelPool = ORIGINAL_POOL
 ): PolicyDecision {
   const appliedRules: string[] = [];
 
-  const canonicalModel = ALLOWED_MODELS.find(
+  const canonicalModel = pool.allowed.find(
     model => modelKey(model) === modelKey(proposed.model)
   );
 
   let recommendation: EngineRecommendation = {
     ...proposed,
-    model: canonicalModel ?? FRONTIER_MODEL,
+    model: canonicalModel ?? pool.frontier,
   };
 
   // P01: Allowed models only.
@@ -47,7 +48,7 @@ export function enforcePolicy(
     appliedRules.push("P01");
 
     recommendation = {
-      model: FRONTIER_MODEL,
+      model: pool.frontier,
       effort: "medium",
       confidence: 0,
       reason: "Unknown model rejected by policy",
@@ -67,7 +68,7 @@ export function enforcePolicy(
 
     recommendation = {
       ...recommendation,
-      model: FRONTIER_MODEL,
+      model: pool.frontier,
       effort: "high",
       reason: "Protected-path security floor",
     };
@@ -90,7 +91,7 @@ export function enforcePolicy(
 
     recommendation = {
       ...recommendation,
-      model: FRONTIER_MODEL,
+      model: pool.frontier,
       effort: "medium",
       reason: "Downgrade conditions not satisfied",
     };
