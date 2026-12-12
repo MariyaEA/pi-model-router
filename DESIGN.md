@@ -1,20 +1,27 @@
-# Routed Pi harness — design
+# Routed Pi harness
 
-## Architecture
-Pi 1.8.0 runs the agent. The extension observes runtime signals, invokes a decision engine, applies independent policy, estimates switching economics, and requests a model change through Pi. Harbor 0.28.0 supplies benchmark environments and verification. The router is separate from the agent and verifier.
+## Architecture and policy
 
-`RuntimeState → DecisionEngine → Policy → Cost estimator/coordinator → Pi model selection → Usage and trace`
+Pi 1.8.0 runs the agent. Harbor 0.28.0 supplies evaluation environments and verification. The extension observes runtime signals, asks one of two deterministic engines for a recommendation, applies independent policy and switching economics, then requests model and effort changes through Pi. See POLICY.md for the routed, manual, and pinned modes and their enforcement boundaries.
 
-Rules and adaptive engines are deterministic, non-LLM alternatives. Rules is the selected Best engine. Both use successful steps and tool/test failures; adaptive combines failure signals into a weighted risk score. Neither engine may override policy.
+The cost projection prices uncached input, cache reads, cache writes, and output separately. It uses registry rates and assumes 1,000 output tokens. Staying may benefit from a reusable prefix. Switching invalidates that local assumption. The live registry path currently uses zero TTL, so the router models requests as cold. An estimate and Pi-reported usage serve different purposes. Neither establishes billed spend.
 
-## Switching economics
-For each candidate call, estimated cost is the sum of uncached input, cache reads, cache writes and output tokens multiplied by their respective per-million-token prices. A warm prefix can make staying cheaper than switching. Compaction, a fresh subtask or expiry invalidates assumed warmth. Mandatory escalation overrides a cheaper estimate, subject to the budget guard. Registry pricing and conservative TTL assumptions are estimates, not invoices. The expected output assumption is 1,000 tokens.
+## Same-session switches
 
-## Context integrity
-Normal routing retains the Pi session. Fingerprints record observed context and provider payloads; they do not establish semantic equivalence across providers. Compaction resets prefix assumptions. The written-subtask command constructs a new prompt from an objective, constraints, relevant files and acceptance criteria. End-to-end fresh-session behavior remains unverified.
+The router compares logical snapshots immediately before and after Pi changes the selected model and effort. Each snapshot records the session ID and fingerprints of the system prompt, the projected transcript, and active tool declarations with schemas. The projected transcript contains ordered messages and tool call/result relationships. A mismatch blocks the turn. The router traces the requested and effective model and effort, the logical context at Pi’s final context hook, and a separate fingerprint of the provider payload.
 
-## Evaluation
-A pins Gemini 3.5 Flash; B pins Groq GPT-OSS 20B; Best starts on Gemini with rules routing enabled. All use the same five official tasks. Baseline B retains the protected-tool guard, a comparison limitation. Official results must be reported separately from smoke tests. The implementation is frozen before official evaluation; documentation does not alter runtime behavior.
+The logical snapshot supports comparison at the same lifecycle boundary. Wire payloads can differ in tool argument encoding, call IDs, and provider-specific reasoning data. Controlled Pi integration tests verify both switch directions with existing tool history and a successful tool after each switch. They do not establish universal compatibility across providers or actual remote cache reuse.
 
-## Observed switch and context boundary
-In `evidence/harbor-smoke/successful-switch.jsonl`, call 4 (pre-freeze), the 1,737-token prefix, 31 new tokens and assumed 1,000 output tokens yielded stay $0.011652 and switch $0.00066056. The switch was selected before `pi.setModel`; the next usage event names Groq and records 1,204 input and 29 output tokens, $0.00021512. The $0.00044544 difference reflects different actual token quantities, not verified billing savings. Call 5 estimated $0.00057097 but recorded $0.00014015, including 1,024 cache-read tokens despite TTL=0. The conservative TTL and fixed output assumption limit calibration. No successful held-out switch was available. `estimateSwitch` models loss of reusable provider prefix cache, not loss of conversation messages; cold cache removes the warm-stay advantage but does not guarantee switching is cheaper. Normal context and before-provider-request hooks observe fingerprints; pacing delays requests, not their messages, system prompt or tool list. The subtask command intentionally starts a new session with the written specification; integration behavior is unverified.
+## Compaction and subtasks
+
+On successful Pi compaction, the extension clears reusable-prefix size and age while retaining protected-path history and task spend. Pi’s default summarizer bypasses the router’s provider request hook and its request pacing and deadline enforcement. The extension accounts for reported summary usage and links the compaction entry ID to later context, decisions, and request traces. After compaction, when Pi’s context count is unavailable, the estimator uses Pi’s message-token heuristic for the projected transcript. A failed response cannot repopulate the reusable prefix. Local invalidation does not clear remote caches.
+
+`/route-subtask` validates a written objective, constraints, relevant files, and acceptance criteria before session replacement. Pi’s `newSession.setup` writes a custom metadata entry in the child. The replacement router validates and acknowledges that entry during `session_start`. Only then does the command submit the specification as one literal user prompt. The child uses Pi’s normal system and tool configuration, a distinct session ID, and a cold local prefix. It inherits accrued parent task cost, invalid-accounting status, and observed protected paths, and adds the specification’s relevant files before routing its first request. It starts with fresh progress signals. Unrelated new sessions do not receive the handoff.
+
+At startup, resume, or fork, the router rebuilds cold state from Pi’s selected raw branch. It counts assistant and compaction usage once, recovers protected tool paths, and applies an acknowledged subtask’s opening balance and relevant files once. Missing or invalid usage blocks routed admission. The branch balance does not reconcile concurrent branches or spending in a child with a reopened parent.
+
+An invalid or unacknowledged handoff blocks child requests in all modes. Recover by reopening a valid parent and reissuing the command, or by starting an unrelated new session. Pi may already have replaced the parent before reporting the error. The tests use a Pi 1.8.0 SDK host that rebinds the replacement before delivery. Pi’s shipped interactive, print/JSON, and RPC hosts configure that ordering in source. Arbitrary SDK embeddings are unverified.
+
+## Evidence boundary
+
+The controlled Pi tests intercept transport. They verify lifecycle behavior without contacting providers. The frozen Harbor evaluation and earlier smoke records are preserved separately. The earlier successful smoke switch establishes feasibility for that run, while the frozen held-out Best arm recorded no successful switch. See RESULTS.md for historical outcomes.

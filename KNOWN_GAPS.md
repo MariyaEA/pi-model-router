@@ -4,10 +4,15 @@
 
 - A timeout or a policy abort can terminate the active Pi agent run and end a headless benchmark task.
 - Manual routing-off mode disables router budget enforcement. The router’s projected budget does not guarantee billed spend.
-- Automatic compaction and auxiliary requests may occur outside the router’s current turn-deadline boundary.
+- Pi’s default compaction requests bypass the router’s provider payload hook and are outside router-owned pacing and request deadline enforcement. Available summary usage is included in task accounting. Other auxiliary requests may also fall outside the deadline boundary.
 - The response window is an admission assumption. A provider can take longer, fail, or continue processing after local cancellation.
 - Provider cooldown is local to the extension instance. Admission avoids waits that would consume the response window, but cannot account for other callers, provider quotas, or every adapter-internal retry. A payload handoff is counted conservatively when Pi cannot confirm dispatch.
 - Manual restoration preflight can catch missing configuration before interruption. Pi does not offer an atomic restore operation. A later failure may leave routed mode active with the original work already interrupted.
+
+- Context fingerprints compare Pi's logical state at the same boundary. Provider wire formats and model interpretation can differ. Switching and compaction reset local cache assumptions without clearing a remote provider cache.
+- Runtime replacement restores the selected Pi branch only. An acknowledged child carries its opening balance forward once. There is no ledger across branches or runtimes, no reconciliation of reopened parents with later child spending, and no recovery of charges missing from Pi usage. Missing or invalid assistant or compaction usage blocks routed admission.
+- Pi can replace the parent before a child initialization error is reported. Invalid or unacknowledged handoff state blocks child requests, including in manual mode. Reopen a valid parent and reissue the subtask, or start a new unrelated session. The command does not retry failed delivery.
+- Handoff was tested with a real Pi 1.8.0 runtime, intercepted transport, and print-mode bindings in an SDK fixture. The shipped interactive, print/JSON, and RPC host wiring was inspected for rebinding before the delivery callback. CLI end-to-end runs and SDK hosts that omit or alter rebinding remain unverified.
 
 ## Historical evaluation limitations
 

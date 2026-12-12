@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
-import { buildSubtaskPrompt } from
-  "../src/context/integrity.ts";
-import type { SubtaskSpec } from
-  "../src/context/integrity.ts";
+import { randomUUID } from "node:crypto";
+import { buildSubtaskPrompt, parseSubtaskSpec, verifyContextIntegrity } from "../src/context/integrity.ts";
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
 
 import type { ExtensionAPI, ExtensionContext } from
   "@earendil-works/pi-coding-agent";
@@ -37,12 +36,52 @@ import type { ModelPricing } from
 import { POLICY } from "../src/policy/config.ts";
 import { isProtectedPath, protectedShellPaths } from "../src/policy/enforce.ts";
 import { TurnDeadline } from "../src/routing/turn-deadline.ts";
+import { HISTORICAL_USAGE_INVALID, SUBTASK_PATH, restoreBranch, validUsage } from "../src/context/session-history.ts";
 
 type Mode = "routed" | "manual" | "pinned";
 type Selection = {
   model: NonNullable<ExtensionContext["model"]>;
   effort: ReturnType<ExtensionAPI["getThinkingLevel"]>;
 };
+
+const SUBTASK_ENTRY = "pi-model-router.subtask.v1";
+const SUBTASK_READY = "pi-model-router.subtask.ready.v1";
+
+interface SubtaskHandoff {
+  id: string;
+  parentId: string;
+  childId: string;
+  costUsd: number;
+  invalidUsage: boolean;
+  paths: string[];
+}
+
+function readHandoff(
+  ctx: ExtensionContext,
+  { allowFork = false, initializing = false } = {},
+): SubtaskHandoff | undefined {
+  const manager = ctx.sessionManager;
+  const branch = manager.getBranch();
+  const entry = branch.find(item => item.type === "custom" && item.customType === SUBTASK_ENTRY);
+  if (!entry || entry.type !== "custom") return;
+  const data = entry.data as Partial<SubtaskHandoff> | undefined;
+  if (!data || typeof data.id !== "string" || !data.id ||
+      typeof data.childId !== "string" || !data.childId || typeof data.parentId !== "string" ||
+      data.parentId === data.childId || typeof data.costUsd !== "number" ||
+      !Number.isFinite(data.costUsd) || data.costUsd < 0 || typeof data.invalidUsage !== "boolean" ||
+      !Array.isArray(data.paths) || data.paths.some(path => typeof path !== "string")) {
+    throw new Error("Invalid router subtask handoff");
+  }
+  const acknowledged = branch.some(item =>
+    item.type === "custom" && item.customType === SUBTASK_READY && item.data === data.id
+  );
+  // A real Pi fork copies the selected branch, including an acknowledged opening balance.
+  if (data.childId !== manager.getSessionId() && !(allowFork && acknowledged)) {
+    throw new Error("Subtask handoff does not belong to this session");
+  }
+  if (!acknowledged && !initializing) throw new Error("Subtask router never acknowledged this handoff");
+  return data as SubtaskHandoff;
+}
 
 interface RouterOptions {
   now?: () => number;
@@ -94,6 +133,11 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   let deadline: TurnDeadline | undefined;
   let retryPending = false;
   let providerStartedAt: number | undefined;
+  let sessionId: string | undefined;
+  let compactionId: string | undefined;
+  let subtaskStarting = false;
+  let invalidHandoff = false;
+  let activeHandoff: SubtaskHandoff | undefined;
   let switches = 0;
   let sessionCost = 0;
   let pinnedAEstimate = 0;
@@ -103,6 +147,44 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   const modelMix: Record<string, number> = {};
   const testCalls = new Set<string>();
   const lastProviderRequest = new Map<string, number>();
+
+  function recordPath(path: string) {
+    if (state.recordPath(path) && activeHandoff && isProtectedPath(path)) {
+      try {
+        pi.appendEntry(SUBTASK_PATH, { handoffId: activeHandoff.id, path });
+      } catch {
+        invalidHandoff = true;
+      }
+    }
+  }
+
+  function markInvalidUsage() {
+    const changed = !invalidUsage;
+    invalidUsage = true;
+    if (changed && mode !== "pinned") {
+      try {
+        pi.appendEntry(HISTORICAL_USAGE_INVALID);
+      } catch {
+        invalidHandoff = true;
+      }
+    }
+  }
+
+  function toolSchemaFingerprint() {
+    const active = new Set(pi.getActiveTools());
+    const tools = pi.getAllTools().filter(tool => active.has(tool.name))
+      .map(({ name, description, parameters }) => ({ name, description, parameters }));
+    return contextFingerprint(tools);
+  }
+
+  function logicalSnapshot(ctx: ExtensionContext) {
+    return {
+      sessionId: ctx.sessionManager.getSessionId(),
+      instructions: contextFingerprint(ctx.getSystemPrompt()),
+      messages: contextFingerprint(ctx.sessionManager.buildSessionProjection().messages),
+      tools: toolSchemaFingerprint(),
+    };
+  }
 
   function rememberSelection(ctx: ExtensionContext) {
     if (ctx.model) {
@@ -162,6 +244,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       switches,
       modelMix,
       reportedCostUsd: sessionCost,
+      taskCostUsd: mode === "pinned" ? null : state.snapshot(FRONTIER_MODEL).sessionCostUsd,
       pinnedAEstimatedCostUsd: pinnedAEstimate,
       cacheHitRate: inputTokens > 0
         ? cachedTokens / inputTokens
@@ -169,12 +252,45 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     };
   }
 
-  pi.on("session_start", (_event, ctx) => {
-    if (mode !== "pinned") rememberSelection(ctx);
-    trace.write("session_start", receipt());
+  pi.on("session_start", (event, ctx) => {
+    const startedSessionId = ctx.sessionManager.getSessionId();
+    if (sessionId === startedSessionId) return;
+    sessionId = startedSessionId;
+    try {
+      const handoff = readHandoff(ctx, {
+        allowFork: event.reason === "fork" || Boolean(ctx.sessionManager.getHeader()?.parentSession),
+        initializing: event.reason === "new",
+      });
+      if (mode !== "pinned") {
+        rememberSelection(ctx);
+        const restored = restoreBranch(ctx.sessionManager.getBranch(), handoff?.costUsd, handoff?.id);
+        state.recordCost(restored.costUsd);
+        invalidUsage = Boolean(handoff?.invalidUsage || restored.invalidEntryIds.length);
+        for (const path of [...(handoff?.paths ?? []), ...restored.paths]) state.recordPath(path);
+        compactionId = restored.compactionId;
+        activeHandoff = handoff;
+        if (restored.invalidEntryIds.length) {
+          trace.write("historical_usage_invalid", { sessionId, entryIds: restored.invalidEntryIds });
+        }
+        if (handoff && event.reason === "new") {
+          state.recordFreshSubtask();
+          mode = "routed";
+          pi.appendEntry(SUBTASK_READY, handoff.id);
+          trace.write("fresh_subtask", {
+            sessionId, parentSessionId: handoff.parentId, handoffId: handoff.id,
+            inheritedCostUsd: handoff.costUsd, cacheAssumptionsReset: true,
+          });
+        }
+      }
+    } catch {
+      invalidHandoff = true;
+      trace.write("subtask_initialization_failed", { sessionId, stage: "session_start" });
+    }
+    trace.write("session_start", { sessionId, ...receipt() });
   });
 
   pi.on("model_select", (_event, ctx) => {
+    if (mode !== "pinned") state.invalidatePrefix();
     if (mode !== "pinned" && !mutatingSelection && !transitioning) rememberSelection(ctx);
   });
 
@@ -192,6 +308,10 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     callId++;
     blocked = false;
     providerStartedAt = undefined;
+    if (invalidHandoff) {
+      block(ctx, "subtask_initialization", "Subtask routing state could not be initialized");
+      return;
+    }
     if (transitioning) {
       block(ctx, "mode_transition", "Routing mode transition in progress");
       return;
@@ -275,7 +395,8 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
       const contextTokens = Math.max(
         systemTokens,
-        ctx.getContextUsage()?.tokens ?? 0,
+        ctx.getContextUsage()?.tokens ?? ctx.sessionManager.buildSessionProjection().messages
+          .reduce((tokens, message) => tokens + estimateTokens(message), 0),
         signals.estimatedPrefixTokens
       );
 
@@ -303,7 +424,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       if (!turn.check("routing") || transitioning) return;
 
       trace.write("decision", {
-        callId,
+        callId, sessionId, compactionId,
         signals,
         pricing,
         decision,
@@ -315,8 +436,10 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       }
 
       mutatingSelection = true;
+      let beforeSwitch: ReturnType<typeof logicalSnapshot> | undefined;
       try {
         if (decision.action === "switch") {
+          beforeSwitch = logicalSnapshot(ctx);
           const selected = ctx.modelRegistry.find(decision.selectedModel.provider, decision.selectedModel.id);
           let success = false;
           let failure: "unavailable" | "rejected" | "exception" = "unavailable";
@@ -334,6 +457,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
             success,
             ...(success ? {} : { failure }),
           });
+          if (success) state.invalidatePrefix();
           if (!turn.check("model_selection") || transitioning) return;
           if (!success) {
             block(ctx, "model_change", `Model change failed: ${failure}`);
@@ -343,6 +467,19 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         }
 
         if (decision.plannedEffort !== null) pi.setThinkingLevel(decision.plannedEffort);
+        if (beforeSwitch) {
+          const after = logicalSnapshot(ctx);
+          const preserved = verifyContextIntegrity(contextFingerprint(beforeSwitch), contextFingerprint(after));
+          trace.write("switch_context", {
+            callId, before: beforeSwitch, after, preserved,
+            requestedModel: modelKey(decision.selectedModel), requestedEffort: decision.plannedEffort,
+            effectiveModel: ctx.model ? modelKey(ctx.model) : null, effectiveEffort: pi.getThinkingLevel(),
+          });
+          if (!preserved) {
+            block(ctx, "context_changed", "Logical context changed during model selection");
+            return;
+          }
+        }
         if (turn.check("thinking_selection")) {
           trace.write("decision_applied", {
             callId,
@@ -363,7 +500,10 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   pi.on("context_with_system", event => {
     trace.write("context", {
       callId,
+      sessionId,
+      compactionId,
       messageCount: event.messages.length,
+      toolSchemaFingerprint: toolSchemaFingerprint(),
       fingerprint: contextFingerprint(event.messages),
       mutation: "none",
     });
@@ -384,14 +524,14 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       if (ctx.model && !await paceProvider(ctx.model.provider, turn, ctx)) return;
       if (transitioning || ctx.signal?.aborted || !turn.check("before_dispatch")) return;
     }
-    providerStartedAt = now();
-    if (ctx.model && mode !== "pinned") {
-      lastProviderRequest.set(ctx.model.provider, providerStartedAt);
-    }
+    const startedAt = now();
+    if (ctx.model && mode !== "pinned") lastProviderRequest.set(ctx.model.provider, startedAt);
+    providerStartedAt = startedAt;
     trace.write("provider_request", {
       callId,
       model: ctx.model ? modelKey(ctx.model) : null,
       effort: ctx.thinkingLevel ?? null,
+      sessionId, compactionId,
       dispatchEvidence: "payload_handoff",
       fingerprint,
       mutation: "none",
@@ -405,12 +545,12 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     if (mode === "pinned") return;
 
     const input = event.input as Record<string, unknown>;
-    if (typeof input.path === "string") state.recordPath(input.path);
+    if (typeof input.path === "string") recordPath(input.path);
     if (typeof input.command === "string") {
       if (/\b(pytest|vitest|jest|npm test|go test|cargo test)\b/.test(input.command)) {
         testCalls.add(event.toolCallId);
       }
-      for (const path of protectedShellPaths(input.command)) state.recordPath(path);
+      for (const path of protectedShellPaths(input.command)) recordPath(path);
     }
 
     const current = ALLOWED_MODELS.find(
@@ -432,7 +572,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     if (mode !== "pinned") state.recordToolResult(event.isError, isTest);
 
     trace.write("tool_outcome", {
-      callId,
+      callId, sessionId,
       tool: event.toolName,
       isTest,
       failed: event.isError,
@@ -462,16 +602,9 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     }
 
     const usage = message.usage;
-    const validUsage = usage &&
-      [usage.input, usage.output, usage.cacheRead, usage.cacheWrite].every(
-        value => Number.isSafeInteger(value) && value >= 0
-      ) &&
-      Number.isSafeInteger(usage.input + usage.cacheRead + usage.cacheWrite) &&
-      [usage.cost?.total, usage.cost?.input, usage.cost?.output, usage.cost?.cacheRead, usage.cost?.cacheWrite]
-        .every(value => Number.isFinite(value) && value >= 0) &&
-      Number.isFinite(sessionCost + usage.cost.total);
-    if (!validUsage) {
-      invalidUsage = true;
+    if (!validUsage(usage) || !Number.isFinite(sessionCost + usage.cost.total) ||
+        !Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total)) {
+      markInvalidUsage();
       trace.write("invalid_usage", { callId, model: `${message.provider}/${message.model}` });
       if (mode === "routed" && !blocked) block(ctx, "invalid_usage", "Pi reported invalid usage");
       return;
@@ -504,7 +637,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
     const providerLatencyMs = providerStartedAt === undefined ? null : now() - providerStartedAt;
     trace.write("usage", {
-      callId,
+      callId, sessionId, compactionId,
       model: key,
       usage,
       mode,
@@ -521,12 +654,30 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     testCalls.clear();
   });
 
-  pi.on("session_compact", () => {
+  pi.on("session_compact", (event, ctx) => {
     state.recordCompaction();
+    // Pi's manual compaction event can point to an older entry with identical summary text.
+    const entry = ctx?.sessionManager.getBranch().slice().reverse().find(item => item.type === "compaction")
+      ?? event?.compactionEntry;
+    compactionId = entry?.id;
+    const usage = entry?.usage;
+    const cost = usage?.cost?.total;
+    if (entry) {
+      if (usage && validUsage(usage) && Number.isFinite(sessionCost + usage.cost.total) &&
+          Number.isFinite(state.snapshot(FRONTIER_MODEL).sessionCostUsd + usage.cost.total)) {
+        if (mode !== "pinned") state.recordCost(usage.cost.total);
+        sessionCost += usage.cost.total;
+      } else {
+        markInvalidUsage();
+      }
+    }
 
     trace.write("compaction", {
-      callId,
-      cacheReset: true,
+      callId, sessionId, compactionId,
+      firstKeptEntryId: entry?.firstKeptEntryId,
+      reason: event?.reason,
+      reportedCostUsd: cost ?? null,
+      cacheAssumptionsReset: true,
     });
   });
 
@@ -534,48 +685,63 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     description: "Start a fresh session from a written subtask specification",
 
     handler: async (args, ctx) => {
-      if (mode !== "routed" || blocked || transitioning) {
+      if (mode !== "routed" || blocked || transitioning || subtaskStarting || invalidHandoff) {
         ctx.ui.notify("Routing unavailable", "error");
         return;
       }
 
-      const spec = JSON.parse(
-        readFileSync(args.trim(), "utf8")
-      ) as SubtaskSpec;
+      let spec;
+      try {
+        spec = parseSubtaskSpec(JSON.parse(readFileSync(args.trim(), "utf8")));
+      } catch {
+        trace.write("subtask_rejected", { sessionId, reason: "invalid_specification" });
+        ctx.ui.notify("Could not read a valid subtask specification", "error");
+        return;
+      }
 
       const prompt = buildSubtaskPrompt(spec);
-
-      await ctx.waitForIdle();
-
-      trace.write("subtask_requested", {
-        callId,
-        specificationHash: contextFingerprint(spec),
-        promptHash: contextFingerprint(prompt),
-      });
-
-      const result = await ctx.newSession({
-        parentSession: ctx.sessionManager.getSessionFile(),
-
-        withSession: async (freshCtx) => {
-          state.recordFreshSubtask();
-
-          for (const path of spec.relevantFiles) {
-            state.recordPath(path);
-          }
-
-          trace.write("fresh_subtask", {
-            callId,
-            cacheReset: true,
-            mutation: "written_specification",
-            specificationHash: contextFingerprint(spec),
-          });
-
-          await freshCtx.sendUserMessage(prompt);
-        },
-      });
-
-      if (result.cancelled) {
-        trace.write("subtask_cancelled", { callId });
+      subtaskStarting = true;
+      let childId: string | undefined;
+      let sendStarted = false;
+      const id = randomUUID();
+      try {
+        await ctx.waitForIdle();
+        if (mode !== "routed" || blocked || transitioning || !ctx.isIdle()) {
+          ctx.ui.notify("Subtask requires an idle routed session", "error");
+          return;
+        }
+        const parentId = ctx.sessionManager.getSessionId();
+        const parent = state.snapshot(FRONTIER_MODEL);
+        const paths = [...new Set([...parent.touchedPaths.filter(isProtectedPath), ...spec.relevantFiles])];
+        trace.write("subtask_requested", {
+          sessionId: parentId, handoffId: id, specificationHash: contextFingerprint(spec),
+        });
+        const result = await ctx.newSession({
+          parentSession: ctx.sessionManager.getSessionFile(),
+          setup: async manager => {
+            childId = manager.getSessionId();
+            if (childId === parentId) throw new Error("Pi did not create a distinct child session");
+            const handoff: SubtaskHandoff = {
+              id, parentId, childId, costUsd: parent.sessionCostUsd, invalidUsage, paths,
+            };
+            manager.appendCustomEntry(SUBTASK_ENTRY, handoff);
+          },
+          withSession: async freshCtx => {
+            if (readHandoff(freshCtx)?.id !== id) {
+              throw new Error("Child router did not acknowledge the handoff");
+            }
+            if (sendStarted) return;
+            sendStarted = true;
+            await freshCtx.sendUserMessage(prompt, { expandPromptTemplates: false });
+            trace.write("subtask_delivered", { sessionId: childId, parentSessionId: parentId, handoffId: id });
+          },
+        });
+        if (result.cancelled) trace.write("subtask_cancelled", { sessionId: parentId, handoffId: id });
+      } catch {
+        // Session replacement can invalidate the parent context before this callback returns.
+        trace.write("subtask_initialization_failed", { sessionId: childId ?? sessionId, handoffId: id });
+      } finally {
+        subtaskStarting = false;
       }
     },
   });
@@ -586,7 +752,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       const command = args.trim();
 
       if (command === "off" || command === "on") {
-        if (mode === "pinned" || transitioning) {
+        if (mode === "pinned" || transitioning || subtaskStarting) {
           trace.write("mode_change_rejected", { command, mode, reason: mode === "pinned" ? "benchmark_pin" : "transition_pending" });
           ctx.ui.notify("Routing mode is locked or already changing", "error");
           return;
@@ -674,6 +840,6 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
   pi.on("session_shutdown", () => {
     finishDeadline();
-    trace.write("receipt", receipt());
+    trace.write("receipt", { sessionId, ...receipt() });
   });
 }

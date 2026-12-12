@@ -23,6 +23,9 @@ function setup() {
     setModel: vi.fn().mockResolvedValue(true),
     setThinkingLevel: vi.fn(),
     getThinkingLevel: vi.fn().mockReturnValue("medium"),
+    getActiveTools: () => [],
+    getAllTools: () => [],
+    appendEntry: vi.fn(),
   };
 
   router(pi as any);
@@ -35,6 +38,11 @@ function setup() {
     waitForIdle: vi.fn().mockResolvedValue(undefined),
     sessionManager: {
       getSessionFile: () => "parent-session.jsonl",
+      getSessionId: () => "parent-id",
+      getEntries: () => [],
+      getBranch: () => [],
+      getHeader: () => null,
+      buildSessionProjection: () => ({ messages: [] }),
     },
     modelRegistry: {
       hasConfiguredAuth: vi.fn().mockReturnValue(true),
@@ -108,21 +116,37 @@ describe("Router extension event integration", () => {
       }));
 
       const sendUserMessage = vi.fn();
+      const entries: unknown[] = [];
+      const child = {
+        ...s.ctx,
+        sessionManager: {
+          ...s.ctx.sessionManager,
+          getSessionId: () => "child-id",
+          getEntries: () => entries,
+          getBranch: () => entries,
+          appendCustomEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
+        },
+      };
+      const childEvents = new Map<string, any>();
+      router({
+        ...s.pi,
+        on: (name: string, fn: any) => childEvents.set(name, fn),
+        appendEntry: child.sessionManager.appendCustomEntry,
+      } as any);
       const newSession = vi.fn(async (options: any) => {
-        await options.withSession({ sendUserMessage });
+        await options.setup(child.sessionManager);
+        childEvents.get("session_start")({ reason: "new" }, child);
+        await options.withSession({ ...child, sendUserMessage });
         return { cancelled: false };
       });
 
-      await s.commands.get("route-subtask")(
-        path, { ...s.ctx, newSession }
-      );
+      await s.commands.get("route-subtask")(path, { ...s.ctx, newSession });
 
       expect(newSession).toHaveBeenCalledOnce();
       expect(sendUserMessage).toHaveBeenCalledOnce();
-      expect(sendUserMessage.mock.calls[0]?.[0])
-        .toContain("File contains hello");
+      expect(sendUserMessage.mock.calls[0]?.[0]).toContain("File contains hello");
 
-      await s.events.get("turn_start")({}, s.ctx);
+      await childEvents.get("turn_start")({}, child);
 
       const records = s.records();
       const decision = records.find(r => r.type === "decision");

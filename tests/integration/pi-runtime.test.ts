@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
+  createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, SessionManager, SettingsManager,
   type AgentSession, type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { getModel } from "@earendil-works/pi-ai/compat";
@@ -38,7 +38,7 @@ function gemini(parts: object[] = [{ text: "done" }], output = 5) {
 
 function groq(toolPath?: string) {
   const delta = toolPath ? {
-    tool_calls: [{ index: 0, id: "call_fixture", type: "function",
+    tool_calls: [{ index: 0, id: `call_${toolPath.replace(/[^a-zA-Z0-9]/g, "_")}`, type: "function",
       function: { name: "write", arguments: JSON.stringify({ path: toolPath, content: "fixture" }) } }],
   } : { content: "done" };
   return stream({
@@ -60,6 +60,10 @@ interface FixtureOptions {
   engine?: "rules" | "adaptive";
   retryDelayMs?: number;
   observe?: ExtensionFactory;
+  keepRecentTokens?: number;
+  systemPrompt?: string;
+  omitChildRouter?: boolean;
+  persisted?: boolean;
 }
 
 async function fixture(transport: Transport, options: FixtureOptions = {}) {
@@ -69,6 +73,7 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
   const dispatches: string[] = [];
   const fetchInvocations: string[] = [];
   const errors: string[] = [];
+  const payloads: unknown[] = [];
   vi.stubEnv("GEMINI_API_KEY", "local-test-key");
   vi.stubEnv("GROQ_API_KEY", options.groqAuth === false ? undefined : "local-test-key");
   vi.stubEnv("ROUTER_TRACE", trace);
@@ -85,13 +90,16 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
     if (options.onFetch) return options.onFetch(request);
     const signal = init?.signal ?? request.signal;
     signal.throwIfAborted();
+    const payload = await request.json();
+    signal.throwIfAborted();
     dispatches.push(request.url);
+    payloads.push(payload);
     return transport(request.url, signal);
   });
 
   const settingsManager = SettingsManager.inMemory({
     cacheWarming: "off",
-    compaction: { enabled: false },
+    compaction: { enabled: false, keepRecentTokens: options.keepRecentTokens },
     retry: { enabled: options.retryDelayMs !== undefined, maxRetries: 2, baseDelayMs: options.retryDelayMs ?? 10 },
   });
   const routerFactory: ExtensionFactory = pi => installRouter(pi, {
@@ -100,30 +108,47 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
     now: options.now,
     providerIntervalMs: provider => typeof options.intervalMs === "function" ? options.intervalMs(provider) : options.intervalMs ?? 0,
   });
-  const resourceLoader = new DefaultResourceLoader({
-    cwd, agentDir: cwd, settingsManager,
-    extensionFactories: options.observe ? [options.observe, routerFactory] : [routerFactory],
-    noSkills: true,
+  const runtime = await createAgentSessionRuntime(async target => {
+    const extensionFactories = options.omitChildRouter && target.sessionStartEvent?.reason === "new"
+      ? []
+      : options.observe ? [options.observe, routerFactory] : [routerFactory];
+    const services = await createAgentSessionServices({
+      cwd: target.cwd, agentDir: target.agentDir, settingsManager,
+      resourceLoaderOptions: {
+        extensionFactories,
+        noSkills: true,
+        systemPrompt: options.systemPrompt,
+      },
+    });
+    const result = await createAgentSessionFromServices({
+      services, sessionManager: target.sessionManager, sessionStartEvent: target.sessionStartEvent,
+      model, thinkingLevel: "medium", tools: ["write"],
+    });
+    return { ...result, services, diagnostics: services.diagnostics };
+  }, {
+    cwd, agentDir: cwd,
+    sessionManager: options.persisted ? SessionManager.create(cwd, join(cwd, "sessions")) : SessionManager.inMemory(cwd),
   });
-  await resourceLoader.reload();
-  const { session } = await createAgentSession({
-    cwd, agentDir: cwd, model, thinkingLevel: "medium", settingsManager, resourceLoader,
-    sessionManager: SessionManager.inMemory(cwd),
-    tools: ["write"],
-  });
-  sessions.push(session);
-  const unsupported = async () => { throw new Error("Session replacement is outside this fixture"); };
-  await session.bindExtensions({
-    mode: "print",
-    onError: event => errors.push(event.error),
-    commandContextActions: {
-      waitForIdle: () => session.waitForIdle(),
-      newSession: unsupported, fork: unsupported, navigateTree: unsupported,
-      switchSession: unsupported, reload: unsupported,
-    },
-  });
+  const unsupported = async () => { throw new Error("This lifecycle action is outside the fixture"); };
+  async function bind(session: AgentSession) {
+    // The runtime has already disposed the preceding session before rebinding.
+    const previous = sessions.at(-1);
+    if (previous && previous !== session) sessions.pop();
+    sessions.push(session);
+    await session.bindExtensions({
+      mode: "print",
+      onError: event => errors.push(event.error),
+      commandContextActions: {
+        waitForIdle: () => session.waitForIdle(),
+        newSession: options => runtime.newSession(options),
+        fork: unsupported, navigateTree: unsupported, switchSession: unsupported, reload: unsupported,
+      },
+    });
+  }
+  runtime.setRebindSession(bind);
+  await bind(runtime.session);
   const records = () => readFileSync(trace, "utf8").trim().split("\n").map(line => JSON.parse(line));
-  return { session, records, dispatches, fetchInvocations, errors, cwd };
+  return { get session() { return runtime.session; }, runtime, records, dispatches, fetchInvocations, errors, cwd, payloads };
 }
 
 afterEach(async () => {
@@ -585,6 +610,475 @@ describe("Pi 1.8.0 runtime with intercepted fetch", () => {
     expect(s.records()).toContainEqual(expect.objectContaining({
       type: "budget_or_policy_block", code: "model_change",
     }));
+  });
+
+});
+
+
+function geminiWrite(path: string) {
+  return gemini([{ functionCall: { name: "write", args: { path, content: "fixture" } } }]);
+}
+
+function specification(cwd: string, relevantFiles: string[] = ["child.txt"]) {
+  const path = join(cwd, "child.json");
+  writeFileSync(path, JSON.stringify({
+    objective: "CHILD_SPEC_SENTINEL",
+    constraints: ["Keep the public contract"],
+    relevantFiles,
+    acceptanceCriteria: ["Create the expected artifact"],
+  }));
+  return path;
+}
+
+function expectProviderToolPair(payload: any) {
+  if (payload.messages) {
+    const callIndex = payload.messages.findIndex((message: any) =>
+      message.role === "assistant" && message.tool_calls?.some((call: any) =>
+        call.function.name === "write" && JSON.parse(call.function.arguments).path === "source-1.txt"
+      )
+    );
+    expect(callIndex).toBeGreaterThanOrEqual(0);
+    const call = payload.messages[callIndex].tool_calls.find((item: any) => item.function.name === "write");
+    const results = payload.messages.map((message: any, index: number) => ({ message, index }))
+      .filter(({ message }: any) => message.role === "tool" && message.tool_call_id === call.id);
+    expect(call.id).toEqual(expect.any(String));
+    expect(results).toHaveLength(1);
+    expect(results[0].index).toBeGreaterThan(callIndex);
+    expect(results[0].message.content).toContain("source-1.txt");
+    return;
+  }
+
+  const parts = payload.contents.flatMap((content: any) =>
+    content.parts.map((part: any) => ({ role: content.role, ...part }))
+  );
+  const callIndex = parts.findIndex((part: any) => part.role === "model" &&
+    part.functionCall?.name === "write" && part.functionCall.args.path === "source-1.txt"
+  );
+  expect(callIndex).toBeGreaterThanOrEqual(0);
+  const call = parts[callIndex].functionCall;
+  const resultIndex = parts.findIndex((part: any) =>
+    part.role === "user" && part.functionResponse?.name === call.name &&
+    part.functionResponse.response?.output?.includes("source-1.txt")
+  );
+  expect(resultIndex).toBeGreaterThan(callIndex);
+  const response = parts[resultIndex].functionResponse;
+  // Pi's adapter requires IDs for the pinned Gemini 3.5 model.
+  expect(call.id).toEqual(expect.any(String));
+  expect(response.id).toBe(call.id);
+  expect(parts.slice(callIndex + 1, resultIndex).some((part: any) =>
+    part.functionCall || part.functionResponse
+  )).toBe(false);
+}
+
+describe("Pi 1.8.0 context and session lifecycle", () => {
+  it.each(["downgrade", "escalation"] as const)("preserves logical context and executes a tool after a live %s", async direction => {
+    const downgrade = direction === "downgrade";
+    let sourceCalls = 0;
+    let destinationCalls = 0;
+    const observed: Array<{ call: number; messages: unknown[] }> = [];
+    let call = 0;
+    const s = await fixture(url => {
+      const google = !url.includes("api.groq.com");
+      if (google === downgrade) {
+        sourceCalls++;
+        if (downgrade) return geminiWrite(`source-${sourceCalls}.txt`);
+        return groq(sourceCalls === 1 ? "source-1.txt" : "auth/protected.txt");
+      }
+      destinationCalls++;
+      if (destinationCalls === 1) return google ? geminiWrite("destination.txt") : groq("destination.txt");
+      return google ? gemini() : groq();
+    }, {
+      model: downgrade ? frontier : economy,
+      systemPrompt: "SYSTEM_INTEGRITY_SENTINEL",
+      observe: pi => {
+        pi.on("turn_start", () => { call++; });
+        pi.on("context_with_system", event => {
+          observed.push({ call, messages: structuredClone(event.messages) });
+        });
+      },
+    });
+    const originalId = s.session.sessionId;
+    await s.session.prompt("Keep this USER_CONTEXT_SENTINEL and exercise the tool.");
+    const events = s.records();
+    const change = events.find(row => row.type === "switch_context");
+    expect(change).toMatchObject({
+      preserved: true,
+      before: { sessionId: originalId },
+      after: { sessionId: originalId },
+      requestedModel: modelKey(downgrade ? economy : frontier),
+      effectiveModel: modelKey(downgrade ? economy : frontier),
+      requestedEffort: downgrade ? "low" : "high",
+      effectiveEffort: downgrade ? "low" : "high",
+    });
+    expect(change.after).toEqual(change.before);
+    expect(s.session.sessionId).toBe(originalId);
+
+    const messages = observed.find(entry => entry.call === change.callId)?.messages as any[];
+    const userIndex = messages.findIndex(message => message.role === "user");
+    const historyIndex = messages.findIndex(message =>
+      message.role === "assistant" && message.content.some((part: any) => part.type === "toolCall")
+    );
+    const toolCall = messages[historyIndex].content.find((part: any) => part.type === "toolCall");
+    const resultIndex = messages.findIndex(message =>
+      message.role === "toolResult" && message.toolCallId === toolCall.id
+    );
+    expect(JSON.stringify(messages.slice(0, userIndex))).toContain("SYSTEM_INTEGRITY_SENTINEL");
+    expect(JSON.stringify(messages[userIndex])).toContain("USER_CONTEXT_SENTINEL");
+    expect(historyIndex).toBeGreaterThan(userIndex);
+    expect(resultIndex).toBeGreaterThan(historyIndex);
+    expect(JSON.stringify(messages[resultIndex])).toContain("source-1.txt");
+
+    const dispatchIndex = events.filter(row => row.type === "provider_request")
+      .findIndex(row => row.callId === change.callId);
+    const beforePayload = JSON.stringify(s.payloads[dispatchIndex - 1]);
+    const afterPayload = JSON.stringify(s.payloads[dispatchIndex]);
+    expect(events).toContainEqual(expect.objectContaining({
+      callId: change.callId, type: "context", toolSchemaFingerprint: change.after.tools,
+    }));
+    for (const payload of [s.payloads[dispatchIndex - 1], s.payloads[dispatchIndex]] as any[]) {
+      const declarations = payload.tools.flatMap((tool: any) =>
+        tool.functionDeclarations ?? [tool.function]
+      );
+      expectProviderToolPair(payload);
+      const write = declarations.find((tool: any) => tool.name === "write");
+      expect(write.parameters ?? write.parametersJsonSchema).toMatchObject({
+        properties: { path: expect.any(Object), content: expect.any(Object) },
+      });
+    }
+    expect(beforePayload).not.toEqual(afterPayload);
+    expect(Object.keys(s.payloads[dispatchIndex] as object)).toContain(downgrade ? "messages" : "contents");
+    for (const payload of [beforePayload, afterPayload]) {
+      expect(payload).toContain("SYSTEM_INTEGRITY_SENTINEL");
+      expect(payload).toContain("USER_CONTEXT_SENTINEL");
+      expect(payload).toContain("source-1.txt");
+      expect(payload).toContain('"write"');
+    }
+    expect(events).toContainEqual(expect.objectContaining({
+      callId: change.callId, type: "tool_outcome", tool: "write", failed: false,
+    }));
+    expect(readFileSync(join(s.cwd, "destination.txt"), "utf8")).toBe("fixture");
+    expect(s.errors).toEqual([]);
+  });
+
+  it("performs Pi compaction and keeps cold context and task state after a failed response", async () => {
+    let first = true;
+    let summarizing = false;
+    let failNext = false;
+    const s = await fixture(() => {
+      if (summarizing) return gemini([{ text: "COMPACTED_SUMMARY_SENTINEL" }]);
+      if (failNext) {
+        failNext = false;
+        return new Response(JSON.stringify({ error: { code: 400, message: "fixture terminal error" } }), {
+          status: 400, headers: { "content-type": "application/json" },
+        });
+      }
+      if (first) {
+        first = false;
+        return geminiWrite("payments/ledger.txt");
+      }
+      return gemini([{ text: "retained assistant exchange" }]);
+    }, { keepRecentTokens: 65 });
+    await s.session.prompt("OLD_CONTEXT_SENTINEL " + "history ".repeat(80));
+    await s.session.prompt("Middle history " + "details ".repeat(80));
+    await s.session.prompt("RETAINED_USER_SENTINEL");
+    const assistantSpend = s.records().filter(row => row.type === "usage")
+      .reduce((total, row) => total + row.usage.cost.total, 0);
+    const requestCount = s.records().filter(row => row.type === "provider_request").length;
+    const dispatchCount = s.dispatches.length;
+    summarizing = true;
+    const compaction = await s.session.compact();
+    summarizing = false;
+    expect(compaction.summary).toContain("COMPACTED_SUMMARY_SENTINEL");
+    const link = s.records().find(row => row.type === "compaction");
+    expect(link).toMatchObject({
+      sessionId: s.session.sessionId, firstKeptEntryId: compaction.firstKeptEntryId,
+      reason: "manual", cacheAssumptionsReset: true,
+    });
+    expect(link.reportedCostUsd).toBeGreaterThan(0);
+    expect(compaction.usage?.cost.total).toBeCloseTo(link.reportedCostUsd, 10);
+    expect(s.dispatches).toHaveLength(dispatchCount + 1);
+    expect(s.records().filter(row => row.type === "provider_request")).toHaveLength(requestCount);
+
+    failNext = true;
+    await s.session.prompt("First request after compaction fails.");
+    const compactedPayload = JSON.stringify(s.payloads.at(-1));
+    expect(compactedPayload).toContain("COMPACTED_SUMMARY_SENTINEL");
+    expect(compactedPayload).toContain("RETAINED_USER_SENTINEL");
+    expect(compactedPayload).toContain("retained assistant exchange");
+    expect(compactedPayload).not.toContain("OLD_CONTEXT_SENTINEL");
+    const failed = s.records().filter(row => row.type === "decision").at(-1);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "provider_request", callId: failed.callId, sessionId: s.session.sessionId,
+      compactionId: link.compactionId,
+    }));
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "usage", callId: failed.callId, stopReason: "error",
+    }));
+    expect(failed.signals.sessionCostUsd).toBeCloseTo(assistantSpend + compaction.usage!.cost.total, 10);
+    await s.session.prompt("Retry as a new user turn.");
+    for (const row of [failed, s.records().filter(row => row.type === "decision").at(-1)]) {
+      expect(row.signals).toMatchObject({
+        compactionOccurred: true, estimatedPrefixTokens: 0, millisecondsSinceLastCall: null,
+        touchedPaths: ["payments/ledger.txt"],
+      });
+      expect(row.decision.economics.cacheWarm).toBe(false);
+    }
+    expect(s.errors).toEqual([]);
+  });
+
+  it("creates a distinct cold child with inherited task cost and protected paths and delivers once", async () => {
+    let first = true;
+    const s = await fixture(() => {
+      if (!first) return gemini();
+      first = false;
+      return geminiWrite("payments/ledger.txt");
+    });
+    const parentId = s.session.sessionId;
+    await s.session.prompt("PARENT_HISTORY_SENTINEL");
+    const spent = s.records().filter(row => row.type === "usage")
+      .reduce((cost, row) => cost + row.usage.cost.total, 0);
+    expect(spent).toBeGreaterThan(0);
+    await s.session.prompt(`/route-subtask ${specification(s.cwd)}`);
+    expect(s.session.sessionId).not.toBe(parentId);
+    const childId = s.session.sessionId;
+    const childStartIndex = s.records().findIndex(row => row.type === "fresh_subtask" && row.sessionId === childId);
+    expect(childStartIndex).toBeGreaterThan(0);
+    const childRecords = s.records().slice(childStartIndex);
+    expect(childRecords[0]).toMatchObject({ parentSessionId: parentId, inheritedCostUsd: spent });
+    expect(childRecords.find(row => row.type === "decision").signals).toMatchObject({
+      freshSubtask: true, estimatedPrefixTokens: 0, millisecondsSinceLastCall: null,
+      sessionCostUsd: spent, touchedPaths: ["payments/ledger.txt", "child.txt"],
+    });
+    const user = s.session.sessionManager.buildSessionProjection().messages.filter(message => message.role === "user");
+    expect(user).toHaveLength(1);
+    expect(JSON.stringify(user[0])).toContain("CHILD_SPEC_SENTINEL");
+    const childPayload = JSON.stringify(s.payloads.at(-1));
+    expect(childPayload).not.toContain("PARENT_HISTORY_SENTINEL");
+    expect(childPayload.match(/CHILD_SPEC_SENTINEL/g)).toHaveLength(1);
+    expect(s.records().filter(row => row.type === "subtask_delivered")).toHaveLength(1);
+
+    await s.runtime.newSession();
+    expect(s.session.sessionId).not.toBe(childId);
+    await s.session.prompt("An unrelated new session.");
+    expect(s.records().filter(row => row.type === "decision").at(-1).signals).toMatchObject({
+      freshSubtask: false, sessionCostUsd: 0, touchedPaths: [],
+    });
+    expect(s.errors).toEqual([]);
+  });
+
+  it("enforces protected specification files before the first child dispatch", async () => {
+    const s = await fixture(url => url.includes("api.groq.com") ? groq() : gemini(), { model: economy });
+    await s.session.prompt("Parent with no protected paths.");
+    await s.session.prompt(`/route-subtask ${specification(s.cwd, ["auth/session.ts"])}`);
+    expect(s.dispatches.map(url => url.includes("api.groq.com"))).toEqual([true, false]);
+    expect(s.records().filter(row => row.type === "decision").at(-1)).toMatchObject({
+      signals: { freshSubtask: true, touchedPaths: ["auth/session.ts"] },
+      decision: { action: "switch", policy: { requiresModelChange: true, appliedRules: ["P02"] } },
+    });
+    expect(s.errors).toEqual([]);
+  });
+
+  it("blocks the first child dispatch when the inherited task budget is exhausted", async () => {
+    const s = await fixture(() => gemini([{ text: "expensive controlled response" }], 225_000));
+    await s.session.prompt("Drive the budget to exhaustion.");
+    await s.session.prompt(`/route-subtask ${specification(s.cwd)}`);
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records()).toContainEqual(expect.objectContaining({ type: "budget_or_policy_block", code: "session_budget" }));
+  });
+
+  it("rejects malformed specifications and respects cancelled session creation", async () => {
+    const s = await fixture(() => gemini(), {
+      observe: pi => { pi.on("session_before_switch", () => ({ cancel: true })); },
+    });
+    const id = s.session.sessionId;
+    const malformed = join(s.cwd, "malformed.json");
+    writeFileSync(malformed, JSON.stringify({ objective: 42, relevantFiles: ["test"] }));
+    await s.session.prompt(`/route-subtask ${malformed}`);
+    await s.session.prompt(`/route-subtask ${specification(s.cwd)}`);
+    expect(s.session.sessionId).toBe(id);
+    expect(s.dispatches).toEqual([]);
+    expect(s.records().filter(row => row.type.startsWith("subtask_")).map(row => row.type))
+      .toEqual(["subtask_rejected", "subtask_requested", "subtask_cancelled"]);
+    expect(s.errors).toEqual([]);
+  });
+
+  it("withholds the specification when the replacement cannot acknowledge router initialization", async () => {
+    const s = await fixture(() => gemini(), { omitChildRouter: true });
+    const parentId = s.session.sessionId;
+    await s.session.prompt(`/route-subtask ${specification(s.cwd)}`);
+    expect(s.session.sessionId).not.toBe(parentId);
+    expect(s.dispatches).toEqual([]);
+    expect(s.session.sessionManager.buildSessionProjection().messages.filter(message => message.role === "user"))
+      .toEqual([]);
+    expect(s.records().filter(row => row.type === "subtask_initialization_failed")).toEqual([
+      expect.objectContaining({ sessionId: s.session.sessionId }),
+    ]);
+    expect(s.records().filter(row => row.type === "subtask_delivered")).toEqual([]);
+  });
+
+});
+
+
+describe("Pi 1.8.0 branch-local routing reconstruction", () => {
+  function spend(records: any[]) {
+    return records.filter(row => row.type === "usage").reduce((total, row) => total + row.usage.cost.total, 0);
+  }
+
+  it("resumes an ordinary session with spend and protected tool history, then isolates a new session", async () => {
+    let first = true;
+    const s = await fixture(() => {
+      if (!first) return gemini();
+      first = false;
+      return geminiWrite("payments/ledger.txt");
+    }, { persisted: true });
+    await s.session.prompt("Record ordinary task spend and a protected path.");
+    const sessionId = s.session.sessionId;
+    const auditedCost = spend(s.records());
+    expect(auditedCost).toBeGreaterThan(0);
+    await s.runtime.switchSession(s.session.sessionFile!);
+    await s.session.prompt("Continue the original branch.");
+    const resumed = s.records().filter(row => row.type === "decision").at(-1);
+    expect(resumed.sessionId).toBe(sessionId);
+    expect(resumed.signals.sessionCostUsd).toBeCloseTo(auditedCost, 10);
+    expect(resumed.signals).toMatchObject({
+      touchedPaths: ["payments/ledger.txt"], estimatedPrefixTokens: 0, millisecondsSinceLastCall: null,
+    });
+    await s.runtime.newSession();
+    await s.session.prompt("An unrelated task starts cold.");
+    expect(s.records().filter(row => row.type === "decision").at(-1).signals).toMatchObject({
+      sessionCostUsd: 0, touchedPaths: [], estimatedPrefixTokens: 0, millisecondsSinceLastCall: null,
+    });
+  });
+
+  it("reconstructs only the selected fork branch and enforces its protected floor before dispatch", async () => {
+    let googleCalls = 0;
+    const s = await fixture(url => {
+      if (url.includes("api.groq.com")) return groq();
+      if (++googleCalls === 1) return geminiWrite("payments/ledger.txt");
+      if (googleCalls === 3) return geminiWrite("auth/off-branch.txt");
+      return gemini();
+    }, { model: economy, persisted: true });
+    await s.session.setModel(frontier);
+    await s.session.prompt("Selected protected branch.");
+    const branchLeaf = s.session.sessionManager.getLeafId()!;
+    const selectedCost = spend(s.records());
+    const parentId = s.session.sessionId;
+    await s.session.prompt("Later history should not be copied.");
+    expect(spend(s.records())).toBeGreaterThan(selectedCost);
+    expect(await s.runtime.fork(branchLeaf, { position: "at" })).toMatchObject({ cancelled: false });
+    expect(s.session.sessionId).not.toBe(parentId);
+    const dispatchedBefore = s.dispatches.length;
+    await s.session.prompt("First fork request must respect the floor.");
+    const forked = s.records().filter(row => row.type === "decision").at(-1);
+    expect(forked.signals.sessionCostUsd).toBeCloseTo(selectedCost, 10);
+    expect(forked).toMatchObject({
+      signals: { touchedPaths: ["payments/ledger.txt"], estimatedPrefixTokens: 0,
+        millisecondsSinceLastCall: null, currentModel: { provider: "groq" } },
+      decision: { action: "switch", policy: { requiresModelChange: true, appliedRules: ["P02"] } },
+    });
+    expect(s.dispatches.slice(dispatchedBefore).map(url => url.includes("api.groq.com"))).toEqual([false]);
+  });
+
+  it("resumes a child with the opening balance and one copy of its own spend", async () => {
+    const s = await fixture(() => gemini(), { persisted: true });
+    await s.session.prompt("Parent usage.");
+    const parentCost = spend(s.records());
+    await s.session.prompt(`/route-subtask ${specification(s.cwd, ["auth/child.ts"])}`);
+    const childId = s.session.sessionId;
+    const childCost = spend(s.records()) - parentCost;
+    expect(parentCost).toBeGreaterThan(0);
+    expect(childCost).toBeGreaterThan(0);
+    await s.runtime.switchSession(s.session.sessionFile!);
+    await s.session.prompt("Continue the child.");
+    const resumed = s.records().filter(row => row.type === "decision").at(-1);
+    expect(resumed.sessionId).toBe(childId);
+    expect(resumed.signals.sessionCostUsd).toBeCloseTo(parentCost + childCost, 10);
+    expect(resumed.signals).toMatchObject({ touchedPaths: ["auth/child.ts"], estimatedPrefixTokens: 0 });
+    expect(s.records().filter(row => row.type === "subtask_delivered")).toHaveLength(1);
+
+    const expectedForkCost = spend(s.records());
+    await s.runtime.fork(s.session.sessionManager.getLeafId()!, { position: "at" });
+    await s.session.prompt("Continue a fork of the child branch.");
+    const forked = s.records().filter(row => row.type === "decision").at(-1);
+    expect(forked.sessionId).not.toBe(childId);
+    expect(forked.signals.sessionCostUsd).toBeCloseTo(expectedForkCost, 10);
+    expect(forked.signals.touchedPaths).toEqual(["auth/child.ts"]);
+  });
+
+  it("reconstructs assistant history and reported compaction cost exactly once on resume", async () => {
+    let summarizing = false;
+    const s = await fixture(() => gemini(
+      [{ text: summarizing ? "Controlled persisted summary" : "response" }],
+      summarizing ? 391 : 5,
+    ), { persisted: true, keepRecentTokens: 65 });
+    await s.session.prompt("Older text " + "context ".repeat(100));
+    await s.session.prompt("Middle history " + "details ".repeat(80));
+    await s.session.prompt("Recent text");
+    const assistantCost = spend(s.records());
+    summarizing = true;
+    const compaction = await s.session.compact();
+    summarizing = false;
+    const compactionCost = compaction.usage!.cost.total;
+    expect(compactionCost).toBeGreaterThan(0);
+    await s.runtime.switchSession(s.session.sessionFile!);
+    await s.session.prompt("Continue after persistent compaction.");
+    const resumed = s.records().filter(row => row.type === "decision").at(-1);
+    expect(resumed.signals.sessionCostUsd).toBeCloseTo(assistantCost + compactionCost, 10);
+    expect(resumed.signals).toMatchObject({ estimatedPrefixTokens: 0, millisecondsSinceLastCall: null });
+    expect(resumed.compactionId).toBe(s.records().find(row => row.type === "compaction").compactionId);
+  });
+
+  it.each(["missing", "invalid"] as const)("blocks routed continuation with %s historical assistant usage", async kind => {
+    const s = await fixture(() => gemini(), { persisted: true });
+    await s.session.prompt("Save valid history.");
+    const assistant = s.session.messages.find(message => message.role === "assistant");
+    if (!assistant || assistant.role !== "assistant") throw new Error("Fixture has no assistant message");
+    const edited = structuredClone(assistant);
+    if (kind === "missing") Reflect.deleteProperty(edited, "usage");
+    else edited.usage.cost.total = -1;
+    const invalidId = s.session.sessionManager.appendMessage(edited);
+    await s.runtime.switchSession(s.session.sessionFile!);
+    await s.session.prompt("Historical accounting is incomplete.");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "historical_usage_invalid", entryIds: [invalidId],
+    }));
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "budget_or_policy_block", code: "invalid_usage",
+    }));
+  });
+
+  it("enforces the projected budget before the first resumed dispatch", async () => {
+    const s = await fixture(() => gemini([{ text: "large recorded output" }], 221_900), { persisted: true });
+    await s.session.prompt("Spend almost the entire routing budget.");
+    const cost = spend(s.records());
+    expect(cost).toBeGreaterThan(1.99);
+    expect(cost).toBeLessThan(2);
+    await s.runtime.switchSession(s.session.sessionFile!);
+    await s.session.prompt("The projection should exceed the budget.");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "budget_or_policy_block", code: "projected_budget",
+    }));
+  });
+
+  it("blocks manual requests after resuming an unacknowledged child and recovers in a clean session", async () => {
+    const s = await fixture(() => gemini(), { persisted: true });
+    await s.session.prompt("Create a valid persisted transcript.");
+    s.session.sessionManager.appendCustomEntry("pi-model-router.subtask.v1", {
+      id: "unacknowledged", parentId: "parent", childId: s.session.sessionId,
+      costUsd: 0, invalidUsage: false, paths: ["auth/child.ts"],
+    });
+    await s.runtime.switchSession(s.session.sessionFile!);
+    await s.session.prompt("/route off");
+    await s.session.prompt("The failed handoff must not send even in manual mode.");
+    expect(s.dispatches).toHaveLength(1);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "budget_or_policy_block", code: "subtask_initialization", mode: "manual",
+    }));
+    await s.runtime.newSession();
+    await s.session.prompt("Clean session recovery.");
+    expect(s.dispatches).toHaveLength(2);
   });
 
 });
