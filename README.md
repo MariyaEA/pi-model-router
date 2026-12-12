@@ -44,7 +44,14 @@ npm ci && node_modules/.bin/pi --extension "$PWD/extensions/router.ts"
 
 - `npm ci` installs Pi 1.8.0 exactly as the lockfile pins it.
 - `--extension` is how the plugin was loaded in every test and Harbor run.
-- Pi 1.8.0 also offers `pi install <path> -l`, which records a local package in `.pi/settings.json` and discovers `extensions/router.ts` by convention (`docs/packages.md` in the Pi package). That command was inspected but **not run** for this submission.
+- **Install as a Pi package (tested offline):** from the project where Pi should use the router, run
+
+  ```bash
+  /path/to/pi-model-router/node_modules/.bin/pi install /path/to/pi-model-router -l
+  ```
+
+  This records the repository in that project's `.pi/settings.json`, and Pi discovers `extensions/router.ts` by convention. Pi loads project packages only after project trust is granted (`--approve`, or the interactive prompt).
+- **How it was tested:** in an empty project with an isolated `HOME`, `PI_CODING_AGENT_DIR`, `PI_OFFLINE=1` and no provider credentials, `pi install … -l` exited 0. `pi list --approve` listed the package. `pi --approve --no-session -p "/route"` loaded the router, which wrote `session_start`, `route_command` and `receipt` with 0 model calls ([evidence/controlled/pi-install-load.jsonl](evidence/controlled/pi-install-load.jsonl)).
 
 **Run a configuration through Harbor:**
 
@@ -53,7 +60,32 @@ ROUTER_ALLOW_OFFICIAL=1 ROUTER_RUN_ID=heldout-YYYYMMDD-01 bash scripts/run-bench
 ```
 
 - Valid configurations are `A`, `B`, `Best` and `all`.
-- The runner reads its task list from `benchmarks/heldout.json`, which must match [HELDOUT.md](HELDOUT.md). **It does not accept an arbitrary list of task IDs**: it runs that fixed held-out list, the repository smoke task (`smoke`), or the recovery `diagnostic`. To run other IDs, edit the manifest; the runner then refuses to run because the manifest no longer matches the audit's fixed task list.
+- The runner always runs the fixed held-out list in `benchmarks/heldout.json`, which must match [HELDOUT.md](HELDOUT.md), or the repository smoke task (`smoke`), or the recovery `diagnostic`.
+
+**Run a configuration through Harbor on any list of task IDs:**
+
+```bash
+# From the repository root, after "Prepare Pi runtimes" below (needs .local-runtime/),
+# with GEMINI_API_KEY and GROQ_API_KEY exported. Pick ONE arm block.
+export PYTHONPATH="$PWD" ROUTER_ENGINE=rules ROUTER_MODEL_POOL=original
+export ROUTER_MODE=routed; unset ROUTER_PIN_MODEL ROUTER_PIN_EFFORT; MODEL=google/gemini-3.5-flash   # Best
+# export ROUTER_MODE=pinned ROUTER_PIN_MODEL=google/gemini-3.5-flash ROUTER_PIN_EFFORT=medium; MODEL=google/gemini-3.5-flash   # A
+# export ROUTER_MODE=pinned ROUTER_PIN_MODEL=groq/openai/gpt-oss-20b ROUTER_PIN_EFFORT=medium; MODEL=groq/openai/gpt-oss-20b   # B
+MOUNTS=$(python3 -c 'import json,os; print(json.dumps([{"type":"bind","source":os.getcwd()+"/"+s,"target":"/router/"+t,"read_only":True} for s,t in [("src","src"),("extensions","extensions"),("package.json","package.json"),(".local-runtime","runtime")]]))')
+harbor run -a benchmarks.harbor_adapter:RoutedPi --ak version=1.8.0 --ak reasoning_effort=medium \
+  --mounts "$MOUNTS" --artifact /tmp/router-trace.jsonl \
+  --allow-agent-host generativelanguage.googleapis.com --allow-agent-host api.groq.com \
+  --max-retries 0 --skip-credential-checks \
+  -m "$MODEL" -d swe-rebench/swe-rebench-leaderboard \
+  -i swe-rebench/copier-org__copier-2646 -i swe-rebench/olofk__fusesoc-776_interface \
+  --job-name custom-best --jobs-dir artifacts/custom/RUN-ID -n 1
+```
+
+- Add one `-i swe-rebench/<task-id>` per task.
+- The arguments are the ones `scripts/run-benchmarks.sh` passes (`COMMON` and `run_config`, lines 126–184). The mounts one-liner prints the same JSON as the runner's, which was compared byte for byte.
+- Every flag was checked against `harbor run --help` from the installed Harbor 0.28.0. `-i/--include-task-name` takes a list.
+- **This standalone command was not run.** It makes live provider calls. The runner's version of it produced the frozen held-out runs.
+- Unlike the runner, it writes no provenance file and does not run `scripts/check-harbor-arm.py`. Run `python3 -B scripts/check-harbor-arm.py artifacts/custom/RUN-ID/custom-best <number of tasks>` afterwards. With exactly 5 tasks, the checker also requires them to be the held-out IDs.
 - Each run needs an explicit authorization flag and a new run ID ([READINESS.md](READINESS.md)).
 
 **Controls:**
@@ -197,7 +229,7 @@ Each finding is something observed in this project's own runs or in the pinned s
 - **Official frozen evaluation (`000e4fe`):**
   - raw trial artifacts are in `runs/`;
   - raw router traces are in `traces/A`, `traces/B` and `traces/Best`;
-  - joined Best decision and outcome records are in `traces/decisions/`;
+  - joined Best decision and outcome records are in `traces/decisions/`, with a reader's note in [traces/README.md](traces/README.md) on the 1.0.0 switch-estimate defect and the unlabelled frozen receipts;
   - recompute with `python3 -B scripts/audit-results.py --verify --summary`.
 - **Tuning and smoke evidence before the freeze:** `evidence/smoke/`, `evidence/harbor-smoke/` (including the historical switch reconciled by `python3 -B scripts/switch-evidence.py`) and `evidence/preflight/`.
 - **Recovery evidence:**
@@ -206,5 +238,9 @@ Each finding is something observed in this project's own runs or in the pinned s
   - `evidence/recovery-lightning-diagnostic/A/` holds the incomplete diagnostic;
   - `evidence/recovery-glm-smoke-20261212-03/` holds the GLM smoke.
 - **Original-pool smoke after the freeze:** `evidence/original-pool-smoke-20261212-02/`.
+- **Current implementation (policy 2.5.0), offline only:**
+  - controlled real-Pi evidence: `evidence/controlled/` (switch loss, `/route`, sub-task handoff, `pi install` load);
+  - offline replays: `evidence/replay/` (the five frozen Best decisions, and the tuning calls through today's forecaster). Regenerate with `REPLAY_WRITE=1 npx vitest run tests/replay`.
+- **Provider documentation:** [evidence/provider-documentation-2026-12-12.md](evidence/provider-documentation-2026-12-12.md) holds cache-lifetime and price quotes with URLs and the access date.
 - **Predictions:** [PREDICTIONS.md](PREDICTIONS.md) holds the originals, unchanged. [prediction-adjudication.json](prediction-adjudication.json) records outcomes, and `python3 -B scripts/score-predictions.py` computes the scores.
 - **Run outputs:** new runs write to `artifacts/reruns/<id>` (original pool) or `artifacts/recovery-v2/<kind>/<id>` (recovery). `artifacts/` is gitignored, so evidence that should be preserved is copied into `evidence/`.
