@@ -34,7 +34,7 @@ The routing plugin is implemented in `extensions/` and `src/`.
 | Harbor | **0.28.0** (`uv tool install harbor==0.28.0`) |
 | Harbor agent adapter | `benchmarks.harbor_adapter:RoutedPi`, a subclass of Harbor's installed Pi agent that extracts the pinned Pi runtime and loads `/router/extensions/router.ts` |
 | Decision engines | `rules` (default) and `adaptive`. Both are deterministic, non-LLM engines written for this project. **Jev was not used.** |
-| Policy | Version 2.5.0, in `src/policy/config.ts` and `src/model-pools.json` ([POLICY.md](POLICY.md)). The frozen results used 1.0.0. |
+| Policy | Version 2.6.0, in `src/policy/config.ts` and `src/model-pools.json` ([POLICY.md](POLICY.md)). The frozen results used 1.0.0. |
 
 **Install pinned Pi and run the plugin (tested):**
 
@@ -82,11 +82,11 @@ harbor run -a benchmarks.harbor_adapter:RoutedPi --ak version=1.8.0 --ak reasoni
 ```
 
 - Add one `-i swe-rebench/<task-id>` per task.
-- The arguments are the ones `scripts/run-benchmarks.sh` passes (`COMMON` and `run_config`, lines 126–184). The mounts one-liner prints the same JSON as the runner's, which was compared byte for byte.
+- The arguments are the ones `scripts/run-benchmarks.sh` passes (`COMMON` and `run_config`). The mounts one-liner prints the same JSON as the runner's, which was compared byte for byte.
 - Every flag was checked against `harbor run --help` from the installed Harbor 0.28.0. `-i/--include-task-name` takes a list.
-- **This standalone command was not run.** It makes live provider calls. The runner's version of it produced the frozen held-out runs.
+- **Offline validation:** Harbor 0.28.0 parsed these options with `--print-config`. The local-task variant selected all five cached task IDs and passed `--dry-run`. The live standalone command was not executed. [Validation evidence](READINESS.md#harbor-offline-validation).
 - Unlike the runner, it writes no provenance file and does not run `scripts/check-harbor-arm.py`. Run `python3 -B scripts/check-harbor-arm.py artifacts/custom/RUN-ID/custom-best <number of tasks>` afterwards. With exactly 5 tasks, the checker also requires them to be the held-out IDs.
-- Each run needs an explicit authorization flag and a new run ID ([READINESS.md](READINESS.md)).
+- The runner enforces an authorization flag and a new run ID. Only execute the standalone live command after obtaining authorization and choosing a new run directory ([READINESS.md](READINESS.md)).
 
 **Controls:**
 
@@ -106,7 +106,7 @@ harbor run -a benchmarks.harbor_adapter:RoutedPi --ak version=1.8.0 --ak reasoni
 | What | Commit | Evidence | Status |
 |---|---|---|---|
 | Original evaluated implementation | `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c` (evidence checkpoint `e696aee`) | `runs/`, `traces/`, [RESULTS.md](RESULTS.md) | The only official held-out evaluation |
-| Current improved implementation | Policy 2.5.0, the submission commit | Controlled Pi tests in `tests/`, controlled real-Pi evidence in `evidence/controlled/`, and the offline replay in `evidence/replay/` | Not evaluated on held-out tasks; the replay is a counterfactual |
+| Current improved implementation | Policy 2.6.0, the submission commit | Controlled Pi tests in `tests/`, controlled real-Pi evidence in `evidence/controlled/`, and the offline replay in `evidence/replay/` | Not evaluated on held-out tasks; the replay is a counterfactual |
 | Historical recovery experiment | `9c8d5b7` | `evidence/recovery-smoke/` | Smoke only, GLM economy model |
 | Original-pool smoke after the freeze | `smoke-20261212-02`; source hashes match `198d3ee` | `evidence/original-pool-smoke-20261212-02/` | A only, reward 0 after a Gemini 429 |
 | Recovery GLM smoke | `smoke-20261212-03`; source hashes match `972da4f` | `evidence/recovery-glm-smoke-20261212-03/` | A reward 1; B reward 0 after a timeout; Best not run |
@@ -197,7 +197,7 @@ See [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md) for the adjudication.
 - **Committed definition:** P1=0, P2=0 and P3=1, for a Brier score of 0.1104667.
 - **Evidence-coverage reading:** P1 and P2 are unresolved, and the resolved-subset Brier is 0.2025.
 
-See [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) for the crosswalk to the rubric.
+See [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) for the rubric crosswalk and [SWITCH_ECONOMICS.md](SWITCH_ECONOMICS.md) for the forecast reconciliation.
 
 ## Ownership findings
 
@@ -238,7 +238,7 @@ Each finding is something observed in this project's own runs or in the pinned s
   - `evidence/recovery-lightning-diagnostic/A/` holds the incomplete diagnostic;
   - `evidence/recovery-glm-smoke-20261212-03/` holds the GLM smoke.
 - **Original-pool smoke after the freeze:** `evidence/original-pool-smoke-20261212-02/`.
-- **Current implementation (policy 2.5.0), offline only:**
+- **Current implementation (policy 2.6.0), offline only:**
   - controlled real-Pi evidence: `evidence/controlled/` (switch loss, `/route`, sub-task handoff, `pi install` load);
   - offline replays: `evidence/replay/` (the five frozen Best decisions, and the tuning calls through today's forecaster). Regenerate with `REPLAY_WRITE=1 npx vitest run tests/replay`.
 - **Provider documentation:** [evidence/provider-documentation-2026-12-12.md](evidence/provider-documentation-2026-12-12.md) holds cache-lifetime and price quotes with URLs and the access date.

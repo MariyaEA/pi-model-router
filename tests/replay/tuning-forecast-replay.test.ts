@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { getModel } from "@earendil-works/pi-ai/compat";
-import { estimateSwitch } from "../../src/economics/estimator.ts";
+import { estimateCall, estimateSwitch } from "../../src/economics/estimator.ts";
 import { forecastError, forecastOutput } from "../../src/economics/forecast.ts";
 import { fromRegistryCost } from "../../src/economics/provider-pricing.ts";
 import { ORIGINAL_POOL, modelKey } from "../../src/models.ts";
@@ -20,7 +20,7 @@ const output = join(root, `evidence/replay/tuning-switch-forecast-policy-${POLIC
 const usd = (value: number) => Number(value.toFixed(12)) + 0; // + 0 turns -0 into 0
 
 const ASSUMPTIONS = [
-  "Inputs are the recorded prefix, new-token count, model choice and time since last call of each tuning decision.",
+  "Inputs are historical totals, model choice and time since last call. The trace lacks the full raw prompt and schemas, so this does not replay the 2.6.0 context estimator.",
   "Output forecasts come from forecastOutput over the reported outputs of earlier successful calls on the same model (nearest-rank p75; 1,000 with no samples), as the router computes them.",
   "Pricing is the pinned Pi 1.8.0 registry through the current fromRegistryCost: zero write rate, implicit caching, no TTL assumption, so every prefix is priced cold.",
   "Errors compare the estimate for the model that actually ran with the usage that provider reported, priced by forecastError.",
@@ -50,17 +50,29 @@ function replay() {
       compactionOccurred: false, freshSubtask: false,
     });
     const ran = selected === current ? estimate.stay : estimate.switch;
-    const error = forecastError(ran, pricing[selected]!, usage.usage);
+    const rates = pricing[selected]!;
+    const actual = usage.usage;
+    const registry = estimateCall(rates, actual.cacheRead, actual.cacheWrite, actual.input, actual.output);
+    const historical = decision.decision.economics[selected === current ? "stay" : "switch"];
+    const split = (forecast: typeof ran) => {
+      const error = forecastError(forecast, rates, actual);
+      const output = (actual.output - forecast.outputTokens) * rates.outputPerMillion / 1_000_000;
+      return { signed: usd(error.signedUsd), absolute: usd(error.absoluteUsd), volume: usd(error.volumeUsd),
+        inputVolume: usd(error.volumeUsd - output), outputVolume: usd(output),
+        cache: usd(error.cacheUsd), pricingResidual: usd(error.pricingResidualUsd) };
+    };
     rows.push({
       kind: "offline_tuning_replay", callId, currentModel: current, modelThatRan: selected,
       action: selected === current ? "stay" : "switch",
       inputs: { prefixTokens, newInputTokens, millisecondsSinceLastCall: decision.signals.millisecondsSinceLastCall },
       outputForecast: { current: currentForecast, ran: selectedForecast },
       estimateUsd: { stay: usd(estimate.stay.totalUsd), switch: usd(estimate.switch.totalUsd), ran: usd(ran.totalUsd) },
-      historicalEstimateUsd: usd(selected === current ? decision.decision.economics.stay.totalUsd : decision.decision.economics.switch.totalUsd),
+      historicalEstimateUsd: usd(historical.totalUsd),
+      historicalErrorUsd: split(historical),
       reported: { input: usage.usage.input, cacheRead: usage.usage.cacheRead, cacheWrite: usage.usage.cacheWrite, output: usage.usage.output, costUsd: usd(usage.usage.cost.total) },
-      errorUsd: { signed: usd(error.signedUsd), volume: usd(error.volumeUsd), cache: usd(error.cacheUsd), pricingResidual: usd(error.pricingResidualUsd) },
-      relativeError: Number((error.signedUsd / ran.totalUsd).toFixed(4)),
+      registryRepricedUsd: usd(registry.totalUsd),
+      errorUsd: split(ran),
+      relativeError: Number(((actual.cost.total - ran.totalUsd) / ran.totalUsd).toFixed(4)),
     });
     if (usage.usage.output !== undefined) outputs.set(selected, [...(outputs.get(selected) ?? []), usage.usage.output].slice(-8));
   }
@@ -76,7 +88,9 @@ it("replays the tuning calls through the current forecaster and estimator (offli
   expect(call(4)).toMatchObject({ action: "switch", modelThatRan: "groq/openai/gpt-oss-20b" });
   expect(call(4).outputForecast.ran).toMatchObject({ tokens: 1000, samples: 0 });
   expect(call(4).estimateUsd.ran).toBe(0.00066056);
-  expect(call(4).errorUsd).toMatchObject({ signed: -0.00044544, volume: -0.00044544, pricingResidual: 0 });
+  expect(call(4).errorUsd).toMatchObject({ signed: -0.00044544, absolute: 0.00044544, volume: -0.00044544,
+    inputVolume: -0.00009588, outputVolume: -0.00034956, pricingResidual: 0 });
+  expect(call(4).registryRepricedUsd).toBe(call(4).reported.costUsd);
 
   // Call 5, a stay: the forecast is Groq's one observed output (29), so only the cache is wrong.
   expect(call(5).outputForecast.ran).toMatchObject({ tokens: 29, samples: 1 });

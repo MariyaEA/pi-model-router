@@ -193,6 +193,99 @@ describe("Pi 1.8.0 runtime with intercepted fetch", () => {
     expect(s.errors).toEqual([]);
   });
 
+  it("prices disjoint system, user, and tool inputs on the first and subsequent request", async () => {
+    const systemPrompt = "SYSTEM " + "s".repeat(8000);
+    const prompt = "USER " + "u".repeat(6000);
+    const s = await fixture(() => gemini(), { systemPrompt });
+    await s.session.prompt(prompt);
+    await s.session.prompt("Follow-up.");
+    const rows = s.records().filter(row => row.type === "decision");
+    expect(s.payloads[0]).toMatchObject({
+      systemInstruction: { parts: [{ text: expect.stringContaining(systemPrompt) }] },
+      contents: [{ parts: [{ text: prompt }] }],
+      tools: expect.arrayContaining([expect.objectContaining({ functionDeclarations: expect.any(Array) })]),
+    });
+    const disjointInput = Math.ceil(systemPrompt.length / 4) + Math.ceil(prompt.length / 4);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const { localInputTokens, piContextTokens, totalInputTokens } = row.forecast;
+      expect(totalInputTokens).toBeGreaterThan(disjointInput);
+      expect(localInputTokens).toBeGreaterThan(disjointInput);
+      expect(totalInputTokens).toBe(Math.max(localInputTokens, piContextTokens ?? 0));
+    }
+    expect(rows[1].forecast.piContextTokens).toBeLessThan(rows[1].forecast.localInputTokens);
+  });
+
+  it("blocks an initial dispatch when the summed input estimate exceeds the remaining budget", async () => {
+    const s = await fixture(() => gemini(), {
+      systemPrompt: "s".repeat(8000),
+      observe: pi => {
+        pi.on("before_agent_start", () => {
+          pi.appendUsage({
+            kind: "cache_warm", provider: "google", model: frontier.id,
+            usage: { input: 100, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 100,
+              cost: { input: 1.987, output: 0, cacheRead: 0, cacheWrite: 0, total: 1.987 } },
+          });
+        });
+      },
+    });
+    await s.session.prompt("u".repeat(6000));
+    expect(s.dispatches).toHaveLength(0);
+    const admitted = s.records().find(row => row.type === "decision");
+    expect(admitted.decision).toMatchObject({ action: "block", blockCode: "projected_budget" });
+    expect(admitted.signals.sessionCostUsd + admitted.decision.estimatedCallCostUsd).toBeGreaterThan(2);
+    expect(s.records()).not.toContainEqual(expect.objectContaining({ type: "provider_request" }));
+  });
+
+  it("blocks a warm admission after a final-context edit makes the request exceed budget", async () => {
+    vi.stubEnv("ROUTER_GEMINI_CACHE_TTL_MS", "10000");
+    let turns = 0;
+    const s = await fixture(() => stream({
+      candidates: [{ index: 0, content: { role: "model", parts: [{ text: "done" }] }, finishReason: "STOP" }],
+      usageMetadata: { promptTokenCount: 40000, cachedContentTokenCount: 40000, candidatesTokenCount: 5, totalTokenCount: 40005 },
+    }), {
+      observe: pi => {
+        pi.on("turn_start", () => { turns++; });
+        pi.on("agent_settled", () => {
+          if (turns !== 1) return;
+          pi.appendUsage({
+            kind: "cache_warm", provider: "google", model: frontier.id,
+            usage: { input: 100, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 100,
+              cost: { input: 1.97, output: 0, cacheRead: 0, cacheWrite: 0, total: 1.97 } },
+          });
+        });
+        pi.on("context_with_system", event => {
+          if (turns !== 2) return;
+          let replaced = false;
+          return { messages: event.messages.map(message => {
+            if (message.role !== "user" || replaced) return message;
+            replaced = true;
+            return { ...message, content: "x".repeat(160000) };
+          }) };
+        });
+      },
+    });
+    await s.session.prompt("u".repeat(160000));
+    await s.session.prompt("Follow-up.");
+    const decisions = s.records().filter(row => row.type === "decision");
+    expect(decisions[1]).toMatchObject({
+      forecast: { cacheMatch: true, modeledReuse: 40000 },
+      decision: { action: "stay", economics: { stay: { cachedReadTokens: 40000 } } },
+    });
+    expect(s.dispatches).toHaveLength(1);
+    const reprice = s.records().find(row => row.type === "dispatch_reprice" && row.callId === 2);
+    expect(reprice).toMatchObject({
+      admitted: { cachedReadTokens: 40000 }, revised: { cachedReadTokens: 0 },
+      cacheStillEligible: false,
+    });
+    expect(reprice.sessionCostUsd + reprice.admitted.totalUsd).toBeLessThan(2);
+    expect(reprice.sessionCostUsd + reprice.revised.totalUsd).toBeGreaterThan(2);
+    expect(s.records()).toContainEqual(expect.objectContaining({
+      type: "budget_or_policy_block", callId: 2, code: "projected_budget",
+    }));
+    expect(s.errors).toEqual([]);
+  });
+
   it.each([frontier, economy])("prevents exhausted pre-dispatch work for $provider", async model => {
     let ticks = 0;
     const s = await fixture(() => { throw new Error("Unexpected dispatch"); }, {
@@ -729,6 +822,11 @@ describe("Pi 1.8.0 context and session lifecycle", () => {
       requestedEffort: downgrade ? "low" : "high",
       effectiveEffort: downgrade ? "low" : "high",
     });
+    const switchedDecision = events.find(row => row.type === "decision" && row.callId === change.callId);
+    const { switch: coldSwitch } = switchedDecision.decision.economics;
+    expect(coldSwitch.cachedReadTokens).toBe(0);
+    expect(coldSwitch.uncachedInputTokens).toBe(switchedDecision.forecast.totalInputTokens);
+    expect(switchedDecision.forecast.totalInputTokens).toBeGreaterThan(Math.ceil("USER_CONTEXT_SENTINEL".length / 4));
     expect(change.after).toEqual(change.before);
     expect(s.session.sessionId).toBe(originalId);
 
@@ -1117,6 +1215,9 @@ it("reuses an observed prefix under a configured TTL and reconciles successful P
   await s.session.prompt("Produce the cache fixture.");
   const decision = s.records().filter(row => row.type === "decision").at(-1);
   expect(decision.forecast).toMatchObject({ cacheMatch: true, modeledReuse: 25 });
+  const { piContextTokens, localInputTokens, totalInputTokens } = decision.forecast;
+  expect(piContextTokens).toBeGreaterThan(0);
+  expect(totalInputTokens).toBe(Math.max(piContextTokens, localInputTokens, decision.signals.estimatedPrefixTokens));
   expect(decision.decision.economics.stay.cachedReadTokens).toBe(25);
   expect(s.records().filter(row => row.type === "usage").at(-1).reconciliation.absoluteUsd).toBeGreaterThanOrEqual(0);
 });
@@ -1498,7 +1599,7 @@ describe("controlled evidence: switch loss, /route explanation, pinned-A estimat
 
     const all = readFileSync(join(s.cwd, "trace.jsonl"), "utf8");
     expect(all).not.toContain(THINKING); // counts only: no thinking text in the trace
-    controlledEvidence("switch-loss-and-route.jsonl", s.records(), s.cwd, {
+    controlledEvidence("switch-loss-and-route-policy-2.6.0.jsonl", s.records(), s.cwd, {
       label: "controlled_test_not_heldout",
       source: "tests/integration/pi-runtime.test.ts: records what a Gemini-to-Groq switch drops, and explains the decisions in plain words",
       runtime: "real Pi 1.8.0 AgentSession; fetch intercepted; synthetic Gemini thinking parts and Groq responses",
@@ -1553,7 +1654,7 @@ describe("controlled evidence: switch loss, /route explanation, pinned-A estimat
     const childDecision = rows.filter(row => row.type === "decision").at(-1);
     expect(childDecision.signals).toMatchObject({ freshSubtask: true, estimatedPrefixTokens: 0, touchedPaths: ["payments/ledger.txt", "child.txt", "auth/child.ts"] });
     expect(childDecision.decision.economics.cacheWarm).toBe(false);
-    controlledEvidence("subtask-handoff.jsonl", rows, s.cwd, {
+    controlledEvidence("subtask-handoff-policy-2.6.0.jsonl", rows, s.cwd, {
       label: "controlled_test_not_heldout",
       source: "tests/integration/pi-runtime.test.ts: traces the sub-task specification by counts and starts the child from the written spec only",
       runtime: "real Pi 1.8.0 AgentSession and newSession; fetch intercepted; synthetic Gemini responses",

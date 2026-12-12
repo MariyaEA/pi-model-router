@@ -21,7 +21,7 @@ import { createEngine } from
 import { describeStatus, pinnedAEstimate as buildPinnedAEstimate, repriceAtA, type DecisionSummary } from "../src/explain/route-status.ts";
 import { payloadReasoningFields, switchLoss, type SwitchLoss } from "../src/context/switch-loss.ts";
 import { cacheAssumptions, forecastOutput, forecastError, logicalPrefix, matchesPrefix, FORECAST_VERSION } from "../src/economics/forecast.ts";
-import type { CallEstimate } from "../src/economics/estimator.ts";
+import { estimateCall, type CallEstimate } from "../src/economics/estimator.ts";
 import { fromRegistryCost } from
   "../src/economics/provider-pricing.ts";
 
@@ -107,7 +107,9 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   const outputSamples = new Map<string, number[]>();
   let pendingPrefix: ReturnType<typeof logicalPrefix> | undefined;
   let observedCache: { sessionId: string; model: string; prefix: ReturnType<typeof logicalPrefix>; at: number; read: number } | undefined;
-  let nextForecast: { model: string; estimate: CallEstimate; rates: ModelPricing } | undefined;
+  let submittedInputTokens = 0;
+  let finalInputTokens: number | undefined;
+  let nextForecast: { model: string; estimate: CallEstimate; rates: ModelPricing; cacheObservedAt?: number } | undefined;
   const now = options.now ?? (() => performance.now());
   const limitMs = options.deadlineMs ?? POLICY.targetLatencyMs;
   const minimumResponseMs = options.minimumResponseMs ??
@@ -214,11 +216,24 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     }
   }
 
-  function toolSchemaFingerprint() {
+  function activeToolSchemas() {
     const active = new Set(pi.getActiveTools());
-    const tools = pi.getAllTools().filter(tool => active.has(tool.name))
+    return pi.getAllTools().filter(tool => active.has(tool.name))
       .map(({ name, description, parameters }) => ({ name, description, parameters }));
-    return contextFingerprint(tools);
+  }
+
+  function toolSchemaFingerprint() {
+    return contextFingerprint(activeToolSchemas());
+  }
+
+  function estimateContextInput(messages: Parameters<typeof estimateTokens>[0][], systemFloor = 0) {
+    let system = 0;
+    let conversation = 0;
+    for (const message of messages) {
+      if (message.role === "system") system += estimateTokens(message);
+      else conversation += estimateTokens(message);
+    }
+    return conversation + Math.max(system, systemFloor);
   }
 
   function logicalSnapshot(ctx: ExtensionContext) {
@@ -401,12 +416,23 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     return !!ctx.model && modelKey(ctx.model) === pin && ctx.thinkingLevel === pinEffort;
   }
 
+  pi.on("before_agent_start", event => {
+    if (mode !== "routed") return;
+    // Pi emits turn_start before persisting the prompt that initiated this run.
+    submittedInputTokens = event.messageType === "user"
+      ? estimateTokens({ role: "user", content: [{ type: "text", text: event.prompt }, ...(event.images ?? [])], timestamp: 0 })
+      : estimateTokens(event.message);
+  });
+
   pi.on("turn_start", async (_event, ctx) => {
+    const newSubmittedTokens = submittedInputTokens;
+    submittedInputTokens = 0;
     syncAuxiliary(ctx);
     callId++;
     blocked = false;
     providerStartedAt = undefined;
     pendingPrefix = undefined;
+    finalInputTokens = undefined;
     nextForecast = undefined;
     if (invalidHandoff) {
       block(ctx, "subtask_initialization", "Subtask routing state could not be initialized");
@@ -501,11 +527,11 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       const projection = ctx.sessionManager.buildSessionProjection().messages;
       const system = ctx.getSystemPrompt();
       pendingPrefix = logicalPrefix(system, toolSchemaFingerprint(), projection);
-      const contextTokens = Math.max(
-        ctx.getContextUsage()?.tokens ?? 0,
-        projection.reduce((tokens, message) => tokens + estimateTokens(message), 0),
-        Math.ceil(system.length / 4), signals.estimatedPrefixTokens
-      );
+      const systemFloor = Math.ceil(system.length / 4) + Math.ceil(JSON.stringify(activeToolSchemas()).length / 4);
+      const localInputTokens = estimateContextInput(projection, systemFloor) + newSubmittedTokens;
+      const piContextTokens = ctx.getContextUsage()?.tokens ?? null;
+      // These are overlapping estimates of the whole request, not disjoint charges.
+      const contextTokens = Math.max(localInputTokens, piContextTokens ?? 0, signals.estimatedPrefixTokens);
       const currentKey = modelKey(current);
       const cacheMatch = observedCache?.sessionId === sessionId && observedCache?.model === currentKey &&
         !!observedCache && matchesPrefix(observedCache.prefix, pendingPrefix);
@@ -556,7 +582,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         signals,
         pricing,
         forecast: { version: FORECAST_VERSION, policyVersion: POLICY.version, pricingSource: "Pi model registry",
-          totalInputTokens: contextTokens, modeledReuse, modeledAge, cacheMatch, cache, outputs: forecasts, writeTariffSource },
+          totalInputTokens: contextTokens, localInputTokens, piContextTokens, modeledReuse, modeledAge, cacheMatch, cache, outputs: forecasts, writeTariffSource },
         decision,
       });
 
@@ -567,7 +593,10 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
 
       const selectedKey = modelKey(decision.selectedModel);
       const estimate = decision.action === "switch" ? decision.economics?.switch : decision.economics?.stay;
-      if (estimate && pricing[selectedKey]) nextForecast = { model: selectedKey, estimate, rates: pricing[selectedKey] };
+      if (estimate && pricing[selectedKey]) {
+        nextForecast = { model: selectedKey, estimate, rates: pricing[selectedKey],
+          cacheObservedAt: cacheMatch ? observedCache?.at : undefined };
+      }
       mutatingSelection = true;
       let beforeSwitch: ReturnType<typeof logicalSnapshot> | undefined;
       try {
@@ -636,6 +665,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   });
 
   pi.on("context_with_system", (event, ctx) => {
+    if (nextForecast) finalInputTokens = estimateContextInput(event.messages);
     if (pendingPrefix) {
       // Reuse only the logical prefix seen both at admission and at Pi’s final context hook.
       const finalPrefix = logicalPrefix(ctx.getSystemPrompt(), toolSchemaFingerprint(), event.messages);
@@ -680,6 +710,27 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       if (!turn.check("before_dispatch")) return;
       if (ctx.model && !await paceProvider(ctx.model.provider, turn, ctx)) return;
       if (transitioning || ctx.signal?.aborted || !turn.check("before_dispatch")) return;
+      if (nextForecast) {
+        const { model, estimate, rates, cacheObservedAt } = nextForecast;
+        const admittedInput = estimate.uncachedInputTokens + estimate.cachedReadTokens + estimate.cacheWriteTokens;
+        const revisedInput = Math.max(admittedInput, finalInputTokens ?? 0);
+        const cacheStillEligible = pendingPrefix && cacheObservedAt !== undefined &&
+          now() - cacheObservedAt < rates.cacheTtlMs;
+        const revisedRead = cacheStillEligible ? estimate.cachedReadTokens : 0;
+        if (revisedInput !== admittedInput || revisedRead !== estimate.cachedReadTokens) {
+          const revised = estimateCall(rates, revisedRead, estimate.cacheWriteTokens,
+            revisedInput - revisedRead - estimate.cacheWriteTokens, estimate.outputTokens);
+          trace.write("dispatch_reprice", {
+            callId, sessionId, model, admitted: estimate, revised, finalInputTokens,
+            cacheStillEligible: !!cacheStillEligible, sessionCostUsd: sessionCost,
+          });
+          nextForecast = { ...nextForecast, estimate: revised };
+          if (sessionCost + revised.totalUsd > POLICY.sessionCostCeilingUsd) {
+            block(ctx, "projected_budget", "Final context exceeds the estimated session budget");
+            return;
+          }
+        }
+      }
     }
     const startedAt = now();
     if (ctx.model && mode !== "pinned") lastProviderRequest.set(ctx.model.provider, startedAt);
@@ -834,6 +885,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   });
 
   pi.on("agent_settled", (_event, ctx) => {
+    submittedInputTokens = 0;
     syncAuxiliary(ctx);
     finishDeadline();
     testCalls.clear();

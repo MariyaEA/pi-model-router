@@ -2,7 +2,7 @@ import { modelKey, ORIGINAL_POOL, type ModelPool } from "../models.js";
 import { contextFingerprint } from "../context/integrity.ts";
 import { estimateCall, type CallEstimate, type ModelPricing } from "./estimator.ts";
 
-export const FORECAST_VERSION = "1";
+export const FORECAST_VERSION = "2";
 
 export function cacheAssumptions(pool: ModelPool = ORIGINAL_POOL) {
   function read(name: string, adapterEvidence: string) {

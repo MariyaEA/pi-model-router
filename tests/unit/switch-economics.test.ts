@@ -187,7 +187,16 @@ describe("when a switch pays (controlled TTL assumptions, not provider facts)", 
     expect(estimateSwitch(base(435, groqWithPremium)).preferSwitch).toBe(true);
   });
 
-  it("makes every switch pay once the Gemini cache is cold", () => {
+  it("changes the recommendation from stay to switch when only cache age changes", () => {
+    const warm = estimateSwitch(base(100));
+    const cold = estimateSwitch(base(100, groq, ttlMs));
+    expect([warm.preferSwitch, cold.preferSwitch]).toEqual([false, true]);
+    expect([usd(warm.stay.totalUsd), usd(cold.stay.totalUsd), usd(warm.switch.totalUsd)])
+      .toEqual([0.0099, 0.0909, 0.010236]);
+    expect(cold.switch).toEqual(warm.switch);
+  });
+
+  it("makes every switch pay once the Gemini cache is cold in this fixed example", () => {
     for (const since of [ttlMs, ttlMs + 1, null]) {
       const cold = estimateSwitch(base(0, groq, since));
       expect(cold.cacheWarm).toBe(false);

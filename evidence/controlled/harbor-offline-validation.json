@@ -1,0 +1,65 @@
+{
+  "harbor": "0.28.0",
+  "agent": "benchmarks.harbor_adapter:RoutedPi",
+  "model": "google/gemini-3.5-flash",
+  "agent_options": {
+    "version": "1.8.0",
+    "reasoning_effort": "medium"
+  },
+  "docker_read_only_mounts": [
+    {
+      "type": "bind",
+      "source": "<REPO>/src",
+      "target": "/router/src",
+      "read_only": true
+    },
+    {
+      "type": "bind",
+      "source": "<REPO>/extensions",
+      "target": "/router/extensions",
+      "read_only": true
+    },
+    {
+      "type": "bind",
+      "source": "<REPO>/package.json",
+      "target": "/router/package.json",
+      "read_only": true
+    },
+    {
+      "type": "bind",
+      "source": "<REPO>/.local-runtime",
+      "target": "/router/runtime",
+      "read_only": true
+    }
+  ],
+  "artifact": [
+    "/tmp/router-trace.jsonl"
+  ],
+  "max_retries": 0,
+  "registry_print_config": {
+    "dataset": "swe-rebench/swe-rebench-leaderboard",
+    "include": [
+      "swe-rebench/copier-org__copier-2646",
+      "swe-rebench/olofk__fusesoc-776_interface"
+    ],
+    "exit": 0
+  },
+  "local_print_config": {
+    "dataset": "<TEMP>/tasks",
+    "selection": "one cached local task directory per manifest ID",
+    "task_ids": [
+      "nesquena__hermes-webui-330_interface",
+      "pyinfra-dev__pyinfra-1679_interface",
+      "copier-org__copier-2646",
+      "olofk__fusesoc-776_interface",
+      "sigma67__ytmusicapi-909_interface"
+    ]
+  },
+  "local_dry_run": {
+    "exit": 0,
+    "output": "Dry run OK \u2014 5 trial(s); nothing was run.",
+    "model_availability_verified": false,
+    "provider_credentials_removed": true,
+    "note": "Harbor reported its advisory LiteLLM resolver could not resolve the model and would pass the ID unchanged to the custom agent."
+  }
+}
