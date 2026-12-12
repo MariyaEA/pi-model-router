@@ -24,3 +24,10 @@ alternative-provider configurations passed with zero exceptions.
 Best rejected three downgrade recommendations because both
 registry prices were zero. See evidence/recovery-smoke/ and
 RECOVERY.md. This does not establish held-out effectiveness.
+
+## Evidence index for rubric review
+- Core tests: `evidence/preflight/unit-tests.txt`, `tests/unit/`; configured typecheck does not cover all extension behavior.
+- Switch feasibility: `evidence/harbor-smoke/successful-switch.jsonl` calls 4–6 and `evidence/harbor-smoke/reward.txt`; pre-freeze only. Numerical comparison in DESIGN.md.
+- Synthetic cache economics: `src/economics/estimator.ts` (`estimateSwitch`), `tests/unit/economics.test.ts` and `tests/unit/coordinator.test.ts`; not measured production savings.
+- Official outcomes: `runs/{A,B,Best}/<task>/verifier/reward.txt` and raw `traces/`; recompute with `scripts/audit-results.py`. No quality or cost-per-pass improvement established.
+- Recovery: `evidence/recovery-smoke/` and RECOVERY.md; independent smoke only, not held-out evidence.

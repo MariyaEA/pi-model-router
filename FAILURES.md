@@ -19,3 +19,11 @@ Evidence locations: `evidence/smoke/`, `evidence/harbor-smoke/`, `evidence/prefl
 | F08 | Best estimated initial calls at $0.009843–$0.0106215 but reported zero usage after errors | Failed requests are not valid calibration samples for successful-call pricing. |
 
 Evidence: RESULTS.md, runs/, traces/. The original smoke quota failures are distinct from these held-out observations. The exact cause of each provider failure requires the corresponding provider error log.
+
+## Prediction adjudication
+| Prediction | Probability | Observed-event label (conditional) | Evidence and limitation |
+|---|---:|---:|---|
+| P1 | 0.08 | 0 | No floor breach observed; successful-switch call 4 had no protected paths; insufficient exposure. |
+| P2 | 0.35 | 0 | Successful-switch call 5 reports 1024 cached tokens; cross-provider-failure calls 4–5 report error usage, not proven decoding errors. |
+| P3 | 0.55 | 0 | F02/F08 and successful-switch call 5 show estimation drift and cold-cache mismatch, but the exact predicted causal mechanism is not established. |
+Conditional Brier = (0.08² + 0.35² + 0.55²)/3 = 0.1438. Labels denote no confirmed occurrence, not proven absence. If P3 is counted as occurring, the score is 0.1104667. Definitive causal Brier remains unavailable. See PREDICTION_REVIEW.md for details; the original probabilities are unchanged.

@@ -121,3 +121,6 @@ Reproduction is therefore dependent on provider availability.
 
 See PREDICTION_REVIEW.md for the conditional Brier score,
 trace references and unresolved causal outcomes.
+
+## Evidence navigation
+Evaluated implementation: `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`. Raw official traces remain in `traces/A`, `traces/B`, `traces/Best`; joined Best decision/outcome records are in `traces/decisions`. Recompute metrics with `python3 scripts/audit-results.py`. The recovery branch is supplementary and is not the evaluated implementation.

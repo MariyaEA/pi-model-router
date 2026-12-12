@@ -25,3 +25,6 @@ Alternative providers passed independent smoke tests but
 have zero registry prices. The required price ratio is
 not established. No official rerun was performed with
 these providers. Recovery code is isolated at commit 9c8d5b7.
+
+## Rubric review limitations
+The final official results are collected; the earlier pending-verification note is superseded. No successful held-out call sequence exists for Best. Cache TTL=0 does not reproduce observed provider cache warmth. The fresh-session command and compaction hook have not been validated end-to-end. A definitive causal Brier score is unavailable. The new audit computes from preserved traces, not provider invoices. A clean-machine installation remains unverified. Recovery model pricing does not demonstrate the required 3× ratio. No official rerun or implementation modification was made during this documentation review.

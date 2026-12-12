@@ -41,3 +41,6 @@ All 15 trials completed with zero reward. Best was worse than A on zero of five 
 ## Prediction outcome review
 
 Original probabilities remain unchanged in PREDICTIONS.md. P1 (0.08): no floor violation observed. P2 (0.35): no provider-field decoding error established. P3 (0.55): estimate limitations observed, but stale pricing/cache-table causation is not established by failed calls. Full tuning-run causal review remains incomplete. If all three are adjudicated nonoccurrences, the conditional Brier score is (0.08² + 0.35² + 0.55²)/3 = 0.1438; this is not a verified final score.
+
+## Recompute from committed evidence
+Run `python3 scripts/audit-results.py` from the repository root. It reads only committed official reward files, trial timestamps and raw traces. It recomputes reported cost, pass count, cost/pass, cache ratio, median latency and receipt switch counts. Trial seconds are summed trial durations, not Harbor job elapsed time; job elapsed times are stated above. Null means unavailable or undefined, not zero. Derived decision records with outcome provenance are in `traces/decisions/`; original traces remain unchanged.
