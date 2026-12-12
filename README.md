@@ -35,3 +35,89 @@ Run `CONCURRENCY=1 bash scripts/run-benchmarks.sh all` from the repository root 
 Interactive extension: `pi --extension "$PWD/extensions/router.ts"`. `/route` displays routing information; `/route off` disables automatic routing. See `DESIGN.md`, `POLICY.md`, `KNOWN_GAPS.md`, `FAILURES.md`, `CLAIMS.md`, `PREDICTIONS.md` and `MEMO.md`.
 
 Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluation infrastructure and tasks. The project adds the routing extension, policy, engines, economics, state and observability logic. Review original setup instructions and credits above for completeness.
+
+## Evaluation provenance
+
+- Evaluated implementation: 000e4fe5d8db9a78ec4ca31dc03d1608aba4758c
+- Original evidence checkpoint: e696aee
+- Supplementary recovery implementation: 9c8d5b7
+
+The official implementation remains unchanged.
+Recovery results are documented in RECOVERY.md.
+
+### Final deliverables
+
+- DESIGN.md: architecture and routing economics
+- POLICY.md: independent routing constraints
+- RESULTS.md: official benchmark outcomes
+- runs/: structured evaluation evidence
+- traces/: original routing traces
+- FAILURES.md: observed failure mechanisms
+- CLAIMS.md: evidence-calibrated conclusions
+- KNOWN_GAPS.md: limitations
+- MEMO.md: adoption recommendation
+
+## Reproducing the evaluation
+
+### Environment used
+
+- macOS ARM64 host
+- Node.js 26.0.0
+- npm 11.12.1
+- Python 3.12.16
+- Docker 29.6.1
+- Harbor 0.28.0
+- Pi coding agent 1.8.0
+
+### Install and validate
+
+    npm ci
+    npm test
+    npm run typecheck
+    uv tool install harbor==0.28.0
+
+### Prepare Pi runtimes
+
+    for arch in arm64 amd64; do
+        docker build --platform linux/$arch \
+          -t trp2-pi:1.8.0-$arch - <<'DOCKER'
+    FROM node:24-bookworm-slim
+    RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0
+DOCKER
+    done
+
+    mkdir -p .local-runtime
+
+    docker run --rm --platform linux/arm64 \
+      trp2-pi:1.8.0-arm64 \
+      tar -czf - -C /usr/local bin/node bin/npm bin/npx bin/pi lib/node_modules \
+      > .local-runtime/pi-runtime-aarch64.tar.gz
+
+    docker run --rm --platform linux/amd64 \
+      trp2-pi:1.8.0-amd64 \
+      tar -czf - -C /usr/local bin/node bin/npm bin/npx bin/pi lib/node_modules \
+      > .local-runtime/pi-runtime-x86_64.tar.gz
+
+    gzip -t .local-runtime/pi-runtime-aarch64.tar.gz
+    gzip -t .local-runtime/pi-runtime-x86_64.tar.gz
+
+### Provider credentials
+
+Set GEMINI_API_KEY and GROQ_API_KEY securely in the
+environment. Never commit credentials.
+
+### Official benchmark command
+
+    CONCURRENCY=1 bash scripts/run-benchmarks.sh all
+
+The command requires working provider access, sufficient
+quota, Docker image availability and network access.
+
+The original evaluation encountered provider failures
+and one timeout. All 15 recorded outcomes had zero reward.
+Reproduction is therefore dependent on provider availability.
+
+### Prediction assessment
+
+See PREDICTION_REVIEW.md for the conditional Brier score,
+trace references and unresolved causal outcomes.

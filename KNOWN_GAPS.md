@@ -18,3 +18,10 @@
 ## Final evaluation update
 
 All 15 official trials and traces were collected. All rewards were zero; one B trial timed out without a receipt. Best never switched. No independent invoice reconciliation or successful held-out cost calibration is available. Prediction mechanisms remain incompletely verified across tuning and held-out runs. Registry input and output price ratios are 8.82 and 25 respectively; actual paid price ratios are unverified.
+
+## Recovery limitations
+
+Alternative providers passed independent smoke tests but
+have zero registry prices. The required price ratio is
+not established. No official rerun was performed with
+these providers. Recovery code is isolated at commit 9c8d5b7.

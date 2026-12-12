@@ -16,3 +16,11 @@ Reported model costs are registry-derived estimates, not invoices. Smoke results
 - Moderate confidence: a pre-freeze smoke run demonstrated a cross-provider switch; the frozen held-out evaluation did not reproduce it.
 - High confidence in recorded outcomes: A, B and Best each returned five zero rewards. Best made five stay decisions and no switches. See RESULTS.md and traces/.
 - Not established: savings per successful task, production reliability, or quality-preserving routing. All cost-per-pass denominators are zero.
+
+## Supplementary recovery evidence
+
+High confidence for the observed smoke trials: all three
+alternative-provider configurations passed with zero exceptions.
+Best rejected three downgrade recommendations because both
+registry prices were zero. See evidence/recovery-smoke/ and
+RECOVERY.md. This does not establish held-out effectiveness.
