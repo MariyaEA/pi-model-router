@@ -1,14 +1,14 @@
 import type { ModelRef } from "./types.js";
 
 export const FRONTIER_MODEL: ModelRef = Object.freeze({
-  provider: "google",
-  id: "gemini-3.5-flash",
+  provider: "openrouter",
+  id: "nvidia/nemotron-3-ultra-550b-a55b:free",
   tier: "frontier",
 });
 
 export const ECONOMY_MODEL: ModelRef = Object.freeze({
-  provider: "groq",
-  id: "openai/gpt-oss-20b",
+  provider: "nvidia",
+  id: "z-ai/glm-5.3-flash",
   tier: "economy",
 });
 

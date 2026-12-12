@@ -35,8 +35,8 @@ class RoutedPi(Pi):
         env = dict(kwargs.get("env") or {})
 
         for name in (
-            "GEMINI_API_KEY",
-            "GROQ_API_KEY",
+            "NVIDIA_API_KEY",
+            "OPENROUTER_API_KEY",
             "ROUTER_ENABLED",
             "ROUTER_ENGINE",
         ):
