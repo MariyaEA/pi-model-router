@@ -132,6 +132,10 @@ def trial(config, task, base, trace_path):
     if result and result.get("started_at") and result.get("finished_at"):
         seconds = (datetime.fromisoformat(result["finished_at"].replace("Z", "+00:00")) - datetime.fromisoformat(result["started_at"].replace("Z", "+00:00"))).total_seconds()
     latency = [event.get("providerLatencyMs", event.get("latencyMs")) for event in usage_events]
+    successful_latency = [event.get("providerLatencyMs", event.get("latencyMs")) for event in usage_events
+                          if event.get("stopReason") not in (None, "error", "aborted")]
+    models_in_order = [event.get("model") for event in usage_events if event.get("model")]
+    observed_model_changes = sum(a != b for a, b in zip(models_in_order, models_in_order[1:]))
     waits = [event.get("waitMs") for event in events if event["type"] == "rate_limit_wait"]
     incomplete = raw is None or not receipt_complete or not usage or any(
         event.get("usage") is None for event in usage_events + auxiliary
@@ -144,6 +148,7 @@ def trial(config, task, base, trace_path):
         "tokens": tokens, "cost_usd": cost, "implied_reported_usd_per_million_by_model": rates,
         "cache_denominator": denominator, "cache_hit": tokens["cacheRead"] / denominator if denominator else None,
         "provider_latency_ms": latency_stats([value for value in latency if value is not None]),
+        "provider_latency_ms_successful": latency_stats([value for value in successful_latency if value is not None]),
         "pacing_wait_observations": len(waits) if raw is not None else None,
         "pacing_wait_ms": (observed_sum(waits) if waits else 0) if raw is not None else None,
         "wall_seconds": seconds, "terminal_outcome": exception or (
@@ -154,12 +159,31 @@ def trial(config, task, base, trace_path):
         "router_timeouts": sum(event["type"] == "turn_timeout" for event in events) if raw is not None else None,
         "switches": sum(item["switches"] for item in receipts) if receipt_complete and all(
             item.get("switches") is not None for item in receipts) else None,
+        "observed_model_changes": observed_model_changes if raw is not None else None,
         "model_usage_events": dict(Counter(event.get("model") for event in usage_events if event.get("model"))) if raw is not None else None,
         "effective_effort_usage_events": dict(Counter(event["effort"] for event in usage_events if event.get("effort"))) or None,
         "assistant_outcomes": dict(Counter(event["stopReason"] for event in usage_events if event.get("stopReason"))) if raw is not None else None,
         "decisions": decisions, "issues": issues,
         "_latencies": [value for value in latency if value is not None],
+        "_successful_latencies": [value for value in successful_latency if value is not None],
     }
+
+
+def cost_per_pass(costs, passed):
+    """Cost per passed task by component; undefined (None), never zero, when no task passed."""
+    labels = {"cached_input": "cacheRead", "uncached_input": "input", "cache_write": "cacheWrite",
+              "output": "output", "total": "total"}
+    if not passed:
+        return {"undefined_reason": "0 passed tasks", **{name: None for name in labels}}
+    return {"undefined_reason": None, **{name: None if costs[key] is None else costs[key] / passed
+                                        for name, key in labels.items()}}
+
+
+def wall_stats(values):
+    observed = [value for value in values if value is not None]
+    return {"tasks": len(observed), "sum": sum(observed) if observed else None,
+            "mean": statistics.mean(observed) if observed else None,
+            "median": statistics.median(observed) if observed else None}
 
 
 def aggregate(rows):
@@ -177,14 +201,20 @@ def aggregate(rows):
         "expected": len(TASKS), "graded": graded, "passed": passed, "failed": graded - passed,
         "pass_rate": passed / graded if graded else None, "cost_usd": costs,
         "cost_per_pass": costs["total"] / passed if passed and costs["total"] is not None else None,
+        "cost_per_pass_components_usd": cost_per_pass(costs, passed),
+        "pricing_basis": "Pi registry list prices applied to provider-reported tokens; paid prices unverified",
         "cost_coverage": "partial" if any(row["cost_coverage"] == "partial" for row in rows) or len(rows) != len(TASKS) else "observed usage complete against receipts",
         "tokens": tokens, "cache_denominator": denominator,
         "cache_hit": tokens["cacheRead"] / denominator if denominator and tokens["cacheRead"] is not None else None,
         "provider_latency_ms": latency_stats([value for row in rows for value in row["_latencies"]]),
+        "provider_latency_ms_successful": latency_stats([value for row in rows for value in row["_successful_latencies"]]),
         "pacing_wait_ms": observed_sum([row["pacing_wait_ms"] for row in rows]),
         "wall_trial_seconds": observed_sum([row["wall_seconds"] for row in rows]),
+        "wall_seconds_per_task": wall_stats([row["wall_seconds"] for row in rows]),
         "switches": sum(row["switches"] for row in rows) if rows and len(rows) == len(TASKS)
         and all(row["switches"] is not None for row in rows) else None,
+        "observed_model_changes": observed_sum([row["observed_model_changes"] for row in rows]),
+        "receipts_missing": sum(not row["receipt_complete"] for row in rows),
         "provider_failures": observed_sum([row["provider_failures"] for row in rows]),
         "agent_timeouts": sum(row["terminal_outcome"] == "AgentTimeoutError" for row in rows),
         "trace_coverage": sum(row["trace_available"] for row in rows),
@@ -245,6 +275,7 @@ def report(runs, traces=None, allow_partial=False):
         summary = aggregate(ordered)
         for row in ordered:
             del row["_latencies"]
+            del row["_successful_latencies"]
         result["arms"][config] = {"summary": summary, "tasks": ordered, "missing_tasks": missing}
     result["registry_rate_snapshots"] = next((
         link["decision"]["pricing"] for row in result["arms"]["Best"]["tasks"]
@@ -253,12 +284,75 @@ def report(runs, traces=None, allow_partial=False):
     return result
 
 
+def money(value):
+    if value is None:
+        return "N/A"
+    text = f"{value:.10f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-0") else "0"
+
+
+def tokens_cell(cost, tokens):
+    return "N/A" if cost is None or tokens is None else f"{money(cost)} ({tokens:,})"
+
+
+def latency_cell(stats):
+    return f"N/A (0)" if stats["median"] is None else f"{stats['median']:g} ({stats['samples']})"
+
+
+def switches_cell(item, receipt_known, receipts_missing):
+    if receipts_missing == 0 and receipt_known is not None:
+        return str(receipt_known)
+    return (f"N/A: {receipts_missing} receipt{'s' if receipts_missing != 1 else ''} missing; "
+            f"{item} model changes observed in usage events")
+
+
+def markdown_table(data):
+    """The primary RESULTS.md table, generated only from the audited report."""
+    head = ("| Arm | Task | Pass | Cached input USD (tokens) | Uncached input USD (tokens) | Cache write USD (tokens) "
+            "| Output USD (tokens) | Total USD | Cost / pass: cached / uncached / output | Cache hit "
+            "| Median LLM call ms, all calls (n) | Median LLM call ms, successful calls (n) | Wall-clock s | Switches |")
+    lines = [head, "|" + "---|" * 2 + "---|" + "---:|" * 5 + "---|" + "---:|" * 4 + "---:|"]
+    for config, arm in data["arms"].items():
+        for row in arm["tasks"]:
+            partial = " ᵖ" if row["cost_coverage"] == "partial" else ""
+            t, c = row["tokens"], row["cost_usd"]
+            lines.append(" | ".join([
+                f"| {config}", f"`{row['task']}`", f"{int(row['reward'] == 1)}/1" if row["reward"] is not None else "N/A",
+                tokens_cell(c["cacheRead"], t["cacheRead"]), tokens_cell(c["input"], t["input"]),
+                tokens_cell(c["cacheWrite"], t["cacheWrite"]), tokens_cell(c["output"], t["output"]),
+                money(c["total"]) + partial,
+                "N/A / N/A / N/A (0 passes)" if row["reward"] != 1 else "see total",
+                "N/A" if row["cache_hit"] is None else f"{row['cache_hit']:.6g}",
+                latency_cell(row["provider_latency_ms"]), latency_cell(row["provider_latency_ms_successful"]),
+                "N/A" if row["wall_seconds"] is None else f"{row['wall_seconds']:g}",
+                switches_cell(row["observed_model_changes"], row["switches"], 0 if row["receipt_complete"] else 1),
+            ]) + " |")
+        s = arm["summary"]
+        t, c, w, p = s["tokens"], s["cost_usd"], s["wall_seconds_per_task"], s["cost_per_pass_components_usd"]
+        per_pass = (f"N/A / N/A / N/A ({p['undefined_reason']})" if p["undefined_reason"]
+                    else f"{money(p['cached_input'])} / {money(p['uncached_input'])} / {money(p['output'])}")
+        partial = " ᵖ" if s["cost_coverage"] == "partial" else ""
+        lines.append(" | ".join([
+            f"| **{config}**", f"**all {s['expected']}**", f"**{s['passed']}/{s['expected']}**",
+            tokens_cell(c["cacheRead"], t["cacheRead"]), tokens_cell(c["input"], t["input"]),
+            tokens_cell(c["cacheWrite"], t["cacheWrite"]), tokens_cell(c["output"], t["output"]),
+            f"**{money(c['total'])}**{partial}", f"**{per_pass}**",
+            "N/A" if s["cache_hit"] is None else f"{s['cache_hit']:.6g}",
+            latency_cell(s["provider_latency_ms"]), latency_cell(s["provider_latency_ms_successful"]),
+            f"mean {w['mean']:.6g} / median {w['median']:.6g} per task (sum {w['sum']:.7g}, n={w['tasks']})",
+            switches_cell(s["observed_model_changes"], s["switches"], s["receipts_missing"]),
+        ]) + " |")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=Path, help="read a separate A/B/Best Harbor jobs directory")
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--verify", action="store_true", help="fail on trace reconciliation issues")
+    parser.add_argument("--markdown", action="store_true", help="print the primary RESULTS.md table")
+    parser.add_argument("--check-results", type=Path, help="fail unless this file contains the generated table verbatim")
     args = parser.parse_args()
     data = report(args.jobs or ROOT / "runs", None if args.jobs else ROOT / "traces", args.allow_partial)
     if args.verify:
@@ -266,6 +360,18 @@ def main():
                   for arm in data["arms"].values() for row in arm["tasks"] for issue in row["issues"]]
         if issues:
             raise SystemExit("\n".join(issues))
+    if args.markdown:
+        print(markdown_table(data))
+        return
+    if args.check_results:
+        text = args.check_results.read_text()
+        if markdown_table(data) not in text:
+            raise SystemExit(f"{args.check_results} does not contain the generated primary table")
+        residue = [marker for marker in ("/bin/zsh", "/bin/bash", "/bin/sh") if marker in text]
+        if residue:
+            raise SystemExit(f"{args.check_results} contains shell-expansion residue: {residue}")
+        print(f"{args.check_results}: primary table matches the audit")
+        return
     if args.summary:
         for config, arm in data["arms"].items():
             print(json.dumps({"config": config, **arm["summary"], "missing_tasks": arm["missing_tasks"]}))

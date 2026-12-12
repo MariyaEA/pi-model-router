@@ -18,6 +18,8 @@ import { hasResponseHeadroom, RoutingCoordinator } from
 import { createEngine } from
   "../src/engines/index.ts";
 
+import { describeStatus, pinnedAEstimate as buildPinnedAEstimate, repriceAtA, type DecisionSummary } from "../src/explain/route-status.ts";
+import { payloadReasoningFields, switchLoss, type SwitchLoss } from "../src/context/switch-loss.ts";
 import { cacheAssumptions, forecastOutput, forecastError, logicalPrefix, matchesPrefix, FORECAST_VERSION } from "../src/economics/forecast.ts";
 import type { CallEstimate } from "../src/economics/estimator.ts";
 import { fromRegistryCost } from
@@ -149,7 +151,13 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   let switches = 0;
   let sessionCost = 0;
   let assistantCost = 0;
-  let pinnedAEstimate = 0;
+  let pinnedAEstimate = 0; // legacy uncached scenario, kept for receipt compatibility
+  let pinnedAComponentRepriced = 0;
+  let pinnedACalls = 0;
+  let pinnedARatesAvailable = true;
+  const recentDecisions: DecisionSummary[] = [];
+  let pendingSwitchPayloadCheck: number | undefined;
+  let lastSwitchLoss: SwitchLoss | null = null;
   let inputTokens = 0;
   let cachedTokens = 0;
   let missingUsage = 0;
@@ -284,7 +292,10 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       modelMix,
       reportedCostUsd: sessionCost,
       taskCostUsd: mode === "pinned" ? null : state.snapshot(pool.frontier).sessionCostUsd,
+      // Legacy field (receipts before policy 2.5.0): uncached scenario at A's input rate. See pinnedAEstimate.
       pinnedAEstimatedCostUsd: pinnedAEstimate,
+      pinnedAEstimate: buildPinnedAEstimate(modelKey(pool.frontier), pinnedAComponentRepriced, pinnedAEstimate,
+        assistantCost, pinnedACalls, pinnedARatesAvailable),
       reportedAssistantUsageCostUsd: assistantCost,
       missingUsage,
       usageAccountingIncomplete: invalidUsage,
@@ -294,6 +305,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       latencyPolicy: { deadlineMs: limitMs, minimumResponseMs },
       estimatedBudgetRemainingUsd: mode === "routed" && !invalidUsage
         ? Math.max(0, POLICY.sessionCostCeilingUsd - state.snapshot(pool.frontier).sessionCostUsd) : null,
+      // Legacy field: uncached scenario minus reported cost. An estimate, never a measured saving.
       estimatedCounterfactualDifferenceUsd: inputTokens > 0 ? pinnedAEstimate - assistantCost : null,
       forecastVersion: FORECAST_VERSION,
       cacheHitRate: inputTokens > 0
@@ -525,6 +537,20 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       if (!turn.check("routing") || transitioning) return;
 
       lastDecision = { callId, action: decision.action, reason: decision.reason, selectedModel: modelKey(decision.selectedModel) };
+      recentDecisions.push({
+        callId, action: decision.action, fromModel: modelKey(current), selectedModel: modelKey(decision.selectedModel),
+        effort: decision.plannedEffort, engine: decision.engine,
+        engineProposal: `${modelKey(decision.proposed.model)} at ${decision.proposed.effort} (confidence ${decision.proposed.confidence}: ${decision.proposed.reason})`,
+        reason: decision.reason, appliedRules: decision.policy.appliedRules,
+        stayUsd: decision.alternative?.stayUsd ?? decision.economics?.stay.totalUsd ?? null,
+        alternativeModel: decision.alternative?.model ?? null,
+        alternativeUsd: decision.alternative?.switchUsd ?? null,
+        alternativeUnavailableReason: decision.alternative?.unavailableReason ?? (decision.alternative ? null : "decision blocked before pricing"),
+        switchPermitted: decision.alternative?.switchPermitted ?? null,
+        alternativeRules: decision.alternative?.policyRules ?? [],
+        reportedCostUsd: null,
+      });
+      if (recentDecisions.length > 5) recentDecisions.shift();
       trace.write("decision", {
         callId, sessionId, compactionId, modelPool: pool.name, taskId: process.env.ROUTER_TASK_ID ?? null,
         signals,
@@ -548,6 +574,10 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         if (decision.action === "switch") {
           beforeSwitch = logicalSnapshot(ctx);
           const selected = ctx.modelRegistry.find(decision.selectedModel.provider, decision.selectedModel.id);
+          const loss: SwitchLoss | null = selected
+            ? switchLoss(ctx.sessionManager.buildSessionProjection().messages, selected, signals.estimatedPrefixTokens)
+            : null;
+          lastSwitchLoss = loss;
           let success = false;
           let failure: "unavailable" | "rejected" | "exception" = "unavailable";
           if (selected) {
@@ -578,7 +608,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
           const after = logicalSnapshot(ctx);
           const preserved = verifyContextIntegrity(contextFingerprint(beforeSwitch), contextFingerprint(after));
           trace.write("switch_context", {
-            callId, before: beforeSwitch, after, preserved,
+            callId, before: beforeSwitch, after, preserved, lost: lastSwitchLoss,
             requestedModel: modelKey(decision.selectedModel), requestedEffort: decision.plannedEffort,
             effectiveModel: ctx.model ? modelKey(ctx.model) : null, effectiveEffort: pi.getThinkingLevel(),
           });
@@ -586,6 +616,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
             block(ctx, "context_changed", "Logical context changed during model selection");
             return;
           }
+          pendingSwitchPayloadCheck = callId;
         }
         if (turn.check("thinking_selection")) {
           trace.write("decision_applied", {
@@ -662,7 +693,9 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       modelPool: pool.name,
       fingerprint,
       mutation: "none",
+      ...(pendingSwitchPayloadCheck === callId ? { firstRequestAfterSwitch: payloadReasoningFields(payload) } : {}),
     });
+    if (pendingSwitchPayloadCheck === callId) pendingSwitchPayloadCheck = undefined;
   });
 
   pi.on("tool_call", (event, ctx) => {
@@ -770,11 +803,15 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     );
 
     if (frontier) {
-      pinnedAEstimate += (
-        prefix * frontier.cost.input +
-        usage.output * frontier.cost.output
-      ) / 1_000_000;
+      const repriced = repriceAtA(usage, frontier.cost);
+      pinnedAEstimate += repriced.uncachedScenarioUsd;
+      pinnedAComponentRepriced += repriced.componentRepricedUsd;
+      pinnedACalls++;
+    } else {
+      pinnedARatesAvailable = false;
     }
+    const summary = recentDecisions.find(item => item.callId === callId);
+    if (summary) summary.reportedCostUsd = (summary.reportedCostUsd ?? 0) + usage.cost.total;
 
     const providerLatencyMs = providerStartedAt === undefined ? null : now() - providerStartedAt;
     trace.write("usage", {
@@ -856,6 +893,24 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         const paths = [...new Set([...parent.touchedPaths.filter(isProtectedPath), ...spec.relevantFiles])];
         trace.write("subtask_requested", {
           sessionId: parentId, handoffId: id, specificationHash: contextFingerprint(spec),
+          // Counts only: the spec's text and file names stay out of the trace.
+          specification: {
+            fields: ["objective", "constraints", "relevantFiles", "acceptanceCriteria"],
+            objectiveCharacters: spec.objective.length, constraints: spec.constraints.length,
+            relevantFiles: spec.relevantFiles.length,
+            protectedRelevantFiles: spec.relevantFiles.filter(isProtectedPath).length,
+            acceptanceCriteria: spec.acceptanceCriteria.length, promptCharacters: prompt.length,
+          },
+          inherited: {
+            costUsd: parent.sessionCostUsd, invalidUsage, paths: paths.length,
+            protectedPaths: paths.filter(isProtectedPath).length,
+          },
+          excludedFromChild: {
+            parentMessages: ctx.sessionManager.buildSessionProjection().messages.length,
+            parentPrefixTokens: parent.estimatedPrefixTokens,
+            content: "parent transcript, thinking, tool results and model history",
+          },
+          childStartsCold: true,
         });
         const result = await ctx.newSession({
           parentSession: ctx.sessionManager.getSessionFile(),
@@ -965,21 +1020,24 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
         }
       }
 
+      const status = receipt();
+      const explanation = describeStatus({
+        mode, policyVersion: POLICY.version, engine: engineName,
+        model: ctx.model ? modelKey(ctx.model) : null, effort: ctx.thinkingLevel ?? pi.getThinkingLevel(),
+        decisions: recentDecisions, calls: callId, switches, modelMix, reportedCostUsd: sessionCost,
+        cacheHitRate: status.cacheHitRate, budgetRemainingUsd: status.estimatedBudgetRemainingUsd,
+        pinnedA: status.pinnedAEstimate,
+        manualSelection: engineerSelection ? `${modelKey(engineerSelection.model)} at ${engineerSelection.effort} effort` : null,
+      });
       trace.write("route_command", {
         command,
-        ...receipt(),
+        ...status,
         model: ctx.model ? modelKey(ctx.model) : null,
         effort: ctx.thinkingLevel ?? null,
+        explanation,
       });
 
-      ctx.ui.notify(
-        JSON.stringify({
-          ...receipt(),
-          model: ctx.model ? modelKey(ctx.model) : null,
-          effectiveEffort: ctx.thinkingLevel ?? pi.getThinkingLevel(),
-        }, null, 2),
-        "info"
-      );
+      ctx.ui.notify(explanation, "info");
     },
   });
 

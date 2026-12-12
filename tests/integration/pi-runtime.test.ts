@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -1375,4 +1375,190 @@ describe("recovery pool with intercepted Pi transport", () => {
     expect(s.dispatches).toHaveLength(dispatched);
   });
 
+});
+
+// ---------------------------------------------------------------------------------------------
+// Controlled-test evidence (not held-out results). These run a real Pi 1.8.0 AgentSession with
+// intercepted fetch and synthetic provider responses. The normalized router traces are committed
+// under evidence/controlled/ and regenerated with CONTROLLED_EVIDENCE_WRITE=1.
+// ---------------------------------------------------------------------------------------------
+const evidenceDirectory = new URL("../../evidence/controlled/", import.meta.url).pathname;
+
+function normalizeTrace(rows: any[], cwd: string) {
+  const ids = new Map<string, string>();
+  const alias = (value: string, prefix: string) => {
+    if (!ids.has(value)) ids.set(value, `<${prefix}-${[...ids.values()].filter(item => item.startsWith(`<${prefix}`)).length + 1}>`);
+    return ids.get(value)!;
+  };
+  const timing = (key: string) => /(timestamp|Ms|ms|At|elapsed|Age|millisecondsSinceLastCall)$/i.test(key) &&
+    !/^(cacheTtlMs|deadlineMs|minimumResponseMs|currentCacheTtlMs)$/.test(key);
+  const visit = (value: any, key = "", inTiming = false): any => {
+    if (Array.isArray(value)) return value.map(item => visit(item, key, inTiming));
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([name, child]) => [name, visit(child, name, inTiming || timing(name))]));
+    }
+    if (typeof value === "number" && (inTiming || timing(key))) return "<time>";
+    if (typeof value !== "string") return value;
+    if (key === "timestamp") return "<time>";
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return alias(value, "id");
+    if (/^[0-9a-f]{64}$/.test(value)) return alias(value, "hash");
+    return value.split(cwd).join("<tmp>");
+  };
+  return rows.map(row => visit(row));
+}
+
+function controlledEvidence(name: string, rows: any[], cwd: string, header: object) {
+  const text = [JSON.stringify(header), ...normalizeTrace(rows, cwd).map(row => JSON.stringify(row))].join("\n") + "\n";
+  const path = join(evidenceDirectory, name);
+  if (process.env.CONTROLLED_EVIDENCE_WRITE === "1") {
+    mkdirSync(evidenceDirectory, { recursive: true });
+    writeFileSync(path, text);
+  }
+  expect(readFileSync(path, "utf8")).toBe(text);
+}
+
+const THINKING = "PRIVATE_THINKING_SENTINEL";
+function geminiThinkingWrite(path: string) {
+  return gemini([
+    { text: THINKING, thought: true, thoughtSignature: "c2lnbmF0dXJl" },
+    { functionCall: { name: "write", args: { path, content: "fixture" } }, thoughtSignature: "c2lnbmF0dXJl" },
+  ]);
+}
+
+describe("controlled evidence: switch loss, /route explanation, pinned-A estimate and sub-task spec", () => {
+  it("records what a Gemini-to-Groq switch drops, and explains the decisions in plain words", async () => {
+    let geminiCalls = 0;
+    let groqCalls = 0;
+    const s = await fixture(url => {
+      if (url.includes("api.groq.com")) return ++groqCalls === 1 ? groq("destination.txt") : groq();
+      geminiCalls++;
+      return geminiThinkingWrite(`source-${geminiCalls}.txt`);
+    });
+    await s.session.prompt("Exercise the write tool until routing steps down.");
+    const rows = s.records();
+    const change = rows.find(row => row.type === "switch_context");
+    expect(change).toMatchObject({ preserved: true, requestedModel: modelKey(economy), effectiveModel: modelKey(economy) });
+    expect(change.after).toEqual(change.before); // session, system prompt, transcript and tool schemas unchanged
+    expect(change.lost).toMatchObject({
+      kind: "switch_loss", target: modelKey(economy),
+      preserved: { userMessages: 1, toolResults: 3, assistantMessages: 3 },
+      otherModelAssistantMessages: 3,
+      thinkingBlocksDropped: 3, thinkingCharactersDropped: 3 * THINKING.length,
+      toolCallThoughtSignaturesRemoved: 3, toolCallsEligibleForIdNormalization: 3, textSignaturesRemoved: 0,
+    });
+    expect(change.lost.localWarmPrefixTokensInvalidated).toBeGreaterThan(0);
+    expect(change.lost.notes.join(" ")).toMatch(/remote cache is not cleared/);
+
+    // Actual outgoing requests: Gemini was re-sent its own thinking and signatures; Groq gets neither.
+    const requests = rows.filter(row => row.type === "provider_request");
+    const switchIndex = requests.findIndex(row => row.callId === change.callId);
+    const before = JSON.stringify(s.payloads[switchIndex - 1]);
+    const after = JSON.stringify(s.payloads[switchIndex]);
+    expect(before).toContain(THINKING);
+    expect(before).toContain("thoughtSignature");
+    expect(after).not.toContain(THINKING);
+    expect(after).not.toContain("c2lnbmF0dXJl");
+    expect(after).toContain("source-1.txt"); // the logical history and tool results are still sent
+    expect(requests[switchIndex]).toMatchObject({
+      mutation: "none", firstRequestAfterSwitch: { signatureFields: 0, thoughtParts: 0, reasoningFields: 0 },
+    });
+
+    // The switch decision priced the real alternative and policy permitted it.
+    const decision = rows.find(row => row.type === "decision" && row.callId === change.callId).decision;
+    expect(decision).toMatchObject({ action: "switch", alternative: { model: modelKey(economy), available: true, policyEligible: true, switchPermitted: true } });
+    expect(decision.alternative.switchUsd).toBeCloseTo(decision.economics.switch.totalUsd, 12);
+    const stayBefore = rows.find(row => row.type === "decision" && row.callId === 1).decision;
+    expect(stayBefore).toMatchObject({ action: "stay", alternative: { model: modelKey(economy), policyEligible: false, policyRules: ["P03"], switchPermitted: false } });
+
+    await s.session.prompt("/route");
+    const route = s.records().filter(row => row.type === "route_command").at(-1);
+    const text: string = route.explanation;
+    expect(text).toContain(`switched from ${modelKey(frontier)} to ${modelKey(economy)} at low effort`);
+    expect(text).toContain(`stayed on ${modelKey(frontier)}`);
+    expect(text).toContain("P03 downgrade needs 3 successful steps");
+    expect(text).toContain("Switching permitted by policy: yes");
+    expect(text).toContain("Policy rules applied: none");
+    const money = (value: number) => `$${Number(value.toPrecision(6))}`;
+    expect(text).toContain(`stay ${money(decision.alternative.stayUsd)}; switch to ${modelKey(economy)} ${money(decision.alternative.switchUsd)}`);
+    const switchedUsage = rows.find(row => row.type === "usage" && row.callId === change.callId);
+    expect(text).toContain(`Reported usage cost of this call: ${money(switchedUsage.usage.cost.total)}`);
+    expect(text).toContain("ESTIMATE — counterfactual, not measured spend or verified savings: pinned to google/gemini-3.5-flash");
+    expect(text).toContain("This is not a measured saving.");
+    expect(text).toContain("Turn routing off with /route off");
+    expect(text.match(/^Call \d+:/gm)!.length).toBeLessThanOrEqual(5);
+
+    // Pinned-A estimate: reported components repriced at Gemini's registry rates.
+    const usage = s.records().filter(row => row.type === "usage");
+    const expected = usage.reduce((sum, row) => sum + (row.usage.input * frontier.cost.input + row.usage.cacheRead * frontier.cost.cacheRead
+      + row.usage.cacheWrite * frontier.cost.cacheWrite + row.usage.output * frontier.cost.output) / 1e6, 0);
+    expect(route.pinnedAEstimate.label).toBe("ESTIMATE — counterfactual, not measured spend or verified savings");
+    expect(route.pinnedAEstimate.componentRepricedUsd).toBeCloseTo(expected, 12);
+    expect(route.pinnedAEstimate.callsRepriced).toBe(usage.length);
+    expect(route.pinnedAEstimate.estimatedDifferenceUsd).toBeCloseTo(expected - route.reportedAssistantUsageCostUsd, 12);
+
+    const all = readFileSync(join(s.cwd, "trace.jsonl"), "utf8");
+    expect(all).not.toContain(THINKING); // counts only: no thinking text in the trace
+    controlledEvidence("switch-loss-and-route.jsonl", s.records(), s.cwd, {
+      label: "controlled_test_not_heldout",
+      source: "tests/integration/pi-runtime.test.ts: records what a Gemini-to-Groq switch drops, and explains the decisions in plain words",
+      runtime: "real Pi 1.8.0 AgentSession; fetch intercepted; synthetic Gemini thinking parts and Groq responses",
+      normalization: "timestamps, durations, session IDs, hashes and temp paths replaced by placeholders",
+    });
+    expect(s.errors).toEqual([]);
+  });
+
+  it("equals A's own reported cost when the session is pinned to A", async () => {
+    const s = await fixture(() => gemini([{ text: "done" }], 40), { mode: "pinned" });
+    await s.session.prompt("One pinned call.");
+    await s.session.prompt("Another pinned call.");
+    await s.session.prompt("/route");
+    const route = s.records().filter(row => row.type === "route_command").at(-1);
+    expect(route.pinnedAEstimate.componentRepricedUsd).toBeGreaterThan(0);
+    expect(route.pinnedAEstimate.componentRepricedUsd).toBeCloseTo(route.reportedAssistantUsageCostUsd, 12);
+    expect(route.pinnedAEstimate.estimatedDifferenceUsd).toBeCloseTo(0, 12);
+    expect(route.pinnedAEstimatedCostUsd).toBeCloseTo(route.pinnedAEstimate.uncachedScenarioUsd, 12); // legacy field kept
+    expect(route.explanation).toContain("ESTIMATE — counterfactual, not measured spend or verified savings");
+    expect(route.explanation).toContain("No routing decisions yet.");
+  });
+
+  it("traces the sub-task specification by counts and starts the child from the written spec only", async () => {
+    let first = true;
+    const s = await fixture(() => {
+      if (!first) return gemini();
+      first = false;
+      return geminiWrite("payments/ledger.txt");
+    });
+    await s.session.prompt("PARENT_HISTORY_SENTINEL");
+    await s.session.prompt(`/route-subtask ${specification(s.cwd, ["child.txt", "auth/child.ts"])}`);
+    const rows = s.records();
+    const requested = rows.find(row => row.type === "subtask_requested");
+    expect(requested).toMatchObject({
+      specification: {
+        fields: ["objective", "constraints", "relevantFiles", "acceptanceCriteria"],
+        objectiveCharacters: "CHILD_SPEC_SENTINEL".length, constraints: 1, relevantFiles: 2,
+        protectedRelevantFiles: 1, acceptanceCriteria: 1,
+      },
+      inherited: { invalidUsage: false, paths: 3, protectedPaths: 2 },
+      excludedFromChild: { content: "parent transcript, thinking, tool results and model history" },
+      childStartsCold: true,
+    });
+    expect(requested.inherited.costUsd).toBeGreaterThan(0);
+    expect(requested.excludedFromChild.parentMessages).toBeGreaterThanOrEqual(3);
+    const trace = readFileSync(join(s.cwd, "trace.jsonl"), "utf8");
+    expect(trace).not.toContain("CHILD_SPEC_SENTINEL");
+    expect(trace).not.toContain("PARENT_HISTORY_SENTINEL");
+    const childPayload = JSON.stringify(s.payloads.at(-1));
+    expect(childPayload).not.toContain("PARENT_HISTORY_SENTINEL");
+    expect(childPayload.match(/CHILD_SPEC_SENTINEL/g)).toHaveLength(1);
+    const childDecision = rows.filter(row => row.type === "decision").at(-1);
+    expect(childDecision.signals).toMatchObject({ freshSubtask: true, estimatedPrefixTokens: 0, touchedPaths: ["payments/ledger.txt", "child.txt", "auth/child.ts"] });
+    expect(childDecision.decision.economics.cacheWarm).toBe(false);
+    controlledEvidence("subtask-handoff.jsonl", rows, s.cwd, {
+      label: "controlled_test_not_heldout",
+      source: "tests/integration/pi-runtime.test.ts: traces the sub-task specification by counts and starts the child from the written spec only",
+      runtime: "real Pi 1.8.0 AgentSession and newSession; fetch intercepted; synthetic Gemini responses",
+      normalization: "timestamps, durations, session IDs, hashes and temp paths replaced by placeholders",
+    });
+    expect(s.errors).toEqual([]);
+  });
 });

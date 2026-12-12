@@ -16,7 +16,7 @@ import { POLICY } from "../../src/policy/config.ts";
 import type { RoutingSignals } from "../../src/types.ts";
 
 const root = new URL("../../", import.meta.url).pathname;
-const output = join(root, "evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl");
+const output = join(root, `evidence/replay/frozen-best-decisions-policy-${POLICY.version}.jsonl`);
 const heldout = JSON.parse(readFileSync(join(root, "benchmarks/heldout.json"), "utf8")).tasks as string[];
 
 const ASSUMPTIONS = [
@@ -54,6 +54,12 @@ async function replay() {
         proposed: { model: modelKey(decision.proposed.model), effort: decision.proposed.effort, reason: decision.proposed.reason },
         appliedRules: decision.policy.appliedRules, plannedEffort: decision.plannedEffort,
         estimatedCallCostUsd: decision.estimatedCallCostUsd, reason: decision.reason,
+        alternative: decision.alternative && {
+          model: decision.alternative.model, stayUsd: decision.alternative.stayUsd, switchUsd: decision.alternative.switchUsd,
+          savingsUsd: decision.alternative.savingsUsd, policyEligible: decision.alternative.policyEligible,
+          policyRules: decision.alternative.policyRules, switchPermitted: decision.alternative.switchPermitted,
+          inputs: decision.alternative.inputs,
+        },
       };
     }
     // What a switch to the economy model would have been priced at under the current estimator.
@@ -94,11 +100,18 @@ it("replays the five frozen Best decisions under the current policy as labelled 
     expect(Object.keys(row.replay.byEngine).sort()).toEqual(["adaptive", "rules"]);
     expect(row.frozen.action).toBe("stay");
     expect(row.frozen.outcome.reward).toBe(0);
-    for (const engine of Object.values(row.replay.byEngine) as Array<{ action: string; appliedRules: string[] }>) {
+    for (const engine of Object.values(row.replay.byEngine) as Array<{ action: string; appliedRules: string[]; alternative: any }>) {
       // No signal reached a step-up or step-down threshold (0 failures, 0 successful steps), so both engines stay.
       expect(engine.action).toBe("stay");
       expect(engine.appliedRules).toEqual([]);
+      // The coordinator itself now records the alternative (Groq) estimate; it matches the independent estimate.
+      expect(engine.alternative.model).toBe(modelKey(ORIGINAL_POOL.economy));
+      expect(engine.alternative.switchUsd).toBeCloseTo(row.replay.switchToEconomyUsd, 12);
+      expect(engine.alternative.policyRules).toEqual(["P03"]);
+      expect(engine.alternative.switchPermitted).toBe(false);
     }
+    const tokens = row.frozen.estimatedCallCostUsd > 0.01 ? 1081 : 562;
+    expect(Number(row.replay.switchToEconomyUsd.toFixed(12))).toBe(tokens === 1081 ? 0.00054377 : 0.00045554);
   }
   const text = rows.map(row => JSON.stringify(row)).join("\n") + "\n";
   if (process.env.REPLAY_WRITE === "1") {
