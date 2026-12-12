@@ -91,6 +91,7 @@ harbor run -a benchmarks.harbor_adapter:RoutedPi --ak version=1.8.0 --ak reasoni
 **Controls:**
 
 - `/route` (or `/route status`) explains up to the latest five decisions in plain words. For each it gives the model chosen and why, any policy rule applied, and the estimated stay and alternative costs, labelled as estimates. It also says whether policy permitted a switch and what the call's usage cost was. It then shows the receipt: model mix, reported cost, cache hit rate, budget and the pinned-A figure, labelled "ESTIMATE — counterfactual, not measured spend or verified savings". The same text is written to the `route_command` trace.
+- After a run settles, Pi’s interactive UI automatically shows one receipt summary, cumulative for the session. Print, JSON and RPC modes emit no automatic receipt text. At shutdown the existing JSONL receipt is still written to the configured `ROUTER_TRACE` path (default `/tmp/router-trace.jsonl`). Inspect the `receipt` record there, or use `/route status` while the interactive session is open. [Receipt lifecycle test](tests/integration/pi-runtime.test.ts#L199)
 - `/route off` restores the engineer's last model and effort and stops routing.
 - `/route on` resumes routing.
 - `/route-subtask` starts a fresh sub-task from a written spec.

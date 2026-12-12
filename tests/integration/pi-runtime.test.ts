@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, SessionManager, SettingsManager,
-  type AgentSession, type ExtensionFactory,
+  type AgentSession, type ExtensionFactory, type ExtensionContext, type ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
 import { getModel } from "@earendil-works/pi-ai/compat";
 import { installRouter } from "../../extensions/router.ts";
@@ -51,6 +51,8 @@ function groq(toolPath?: string) {
 
 type Transport = (url: string, signal: AbortSignal | null | undefined) => Response | Promise<Response>;
 interface FixtureOptions {
+  extensionMode?: ExtensionContext["mode"];
+  ui?: Pick<ExtensionUIContext, "notify">;
   model?: typeof frontier | typeof economy | typeof recoveryFrontier | typeof recoveryEconomy;
   pool?: "original" | "recovery";
   usePoolPacing?: boolean;
@@ -155,7 +157,8 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
     if (previous && previous !== session) sessions.pop();
     sessions.push(session);
     await session.bindExtensions({
-      mode: "print",
+      mode: options.extensionMode ?? "print",
+      uiContext: options.ui as ExtensionUIContext | undefined,
       onError: event => errors.push(event.error),
       commandContextActions: {
         waitForIdle: () => session.waitForIdle(),
@@ -190,6 +193,33 @@ describe("Pi 1.8.0 runtime with intercepted fetch", () => {
       type: "usage", stopReason: "stop", providerLatencyMs: expect.any(Number),
     }));
     expect(s.records().filter(row => row.type === "turn_timeout")).toHaveLength(0);
+    expect(s.errors).toEqual([]);
+  });
+
+  it.each(["tui", "print", "json", "rpc"] as const)("delivers the settled receipt only to the interactive UI (%s)", async extensionMode => {
+    const notify = vi.fn();
+    let calls = 0;
+    const s = await fixture(() => ++calls === 1 ? geminiWrite("receipt.txt") : gemini(), {
+      extensionMode, ui: { notify },
+    });
+    await s.session.prompt("Write a fixture, then finish.");
+    expect(s.dispatches).toHaveLength(2);
+    expect(notify).toHaveBeenCalledTimes(extensionMode === "tui" ? 1 : 0);
+    if (extensionMode === "tui") {
+      const [message, level] = notify.mock.calls[0]!;
+      expect(level).toBe("info");
+      expect(message).toContain("Session reported usage cost: $0.00024.");
+      expect(message).toContain("ESTIMATE — counterfactual, not measured spend or verified savings");
+      expect(message).toContain("about $0.00024 at registry rates on the same reported token counts");
+    }
+    expect(s.records().filter(row => row.type === "receipt")).toHaveLength(0);
+    await s.runtime.newSession();
+    const receipts = s.records().filter(row => row.type === "receipt");
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      calls: 2, pinnedAEstimate: { label: "ESTIMATE — counterfactual, not measured spend or verified savings" },
+    });
+    expect(notify).toHaveBeenCalledTimes(extensionMode === "tui" ? 1 : 0);
     expect(s.errors).toEqual([]);
   });
 
@@ -941,6 +971,21 @@ describe("Pi 1.8.0 context and session lifecycle", () => {
       expect(row.decision.economics.cacheWarm).toBe(false);
     }
     expect(s.errors).toEqual([]);
+    const evidence = s.records().filter(row =>
+      row.type === "compaction" || (row.compactionId === link.compactionId &&
+        ["decision", "context", "provider_request", "usage"].includes(row.type))
+    ).map(row => row.type === "decision" ? {
+      type: row.type, callId: row.callId, sessionId: row.sessionId, compactionId: row.compactionId,
+      signals: row.signals, cacheWarm: row.decision.economics.cacheWarm,
+    } : row.type === "usage" ? {
+      type: row.type, callId: row.callId, sessionId: row.sessionId, compactionId: row.compactionId,
+      stopReason: row.stopReason,
+    } : row);
+    controlledEvidence("compaction-policy-2.6.0.jsonl", evidence, s.cwd, {
+      label: "controlled_test_not_heldout",
+      source: "tests/integration/pi-runtime.test.ts: performs Pi compaction and keeps cold context and task state after a failed response",
+      runtime: "Pi 1.8.0 with intercepted fetch; compaction and linked subsequent request events",
+    });
   });
 
   it("creates a distinct cold child with inherited task cost and protected paths and delivers once", async () => {
@@ -1501,6 +1546,7 @@ function normalizeTrace(rows: any[], cwd: string) {
     if (typeof value === "number" && (inTiming || timing(key))) return "<time>";
     if (typeof value !== "string") return value;
     if (key === "timestamp") return "<time>";
+    if (/^(compactionId|firstKeptEntryId)$/.test(key) && /^[0-9a-f]{8}$/.test(value)) return alias(value, "entry");
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return alias(value, "id");
     if (/^[0-9a-f]{64}$/.test(value)) return alias(value, "hash");
     return value.split(cwd).join("<tmp>");

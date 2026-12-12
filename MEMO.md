@@ -10,7 +10,7 @@
 | | Always Gemini (A) | Always Groq (B) | Routed (Best) |
 |---|---:|---:|---:|
 | Tasks passed | 0/5 | 0/5 | 0/5 |
-| Reported cost | $0.1861851 | $0.00866458 (one receipt missing) | $0 |
+| Reported cost | $0.1861851 | ≥$0.00866458 (one receipt missing) | $0 |
 | Model switches | 0 | not known for one task | 0 |
 
 - **Savings:** routing saved nothing measurable. Best's $0 means its first calls failed at the provider before any usage was recorded. It is not a saving.
@@ -20,9 +20,9 @@
 **What an engineer sees:**
 
 - `/route` explains the latest five decisions in plain words: which model, why, which policy rule applied, the estimated cost of staying and of the alternative, and the reported cost of the call.
-- The receipt shows reported cost separately from the pinned-to-A figure, which is labelled "ESTIMATE — counterfactual, not measured spend or verified savings".
+- At the end of an interactive run, Pi displays reported session usage cost separately from the pinned-to-A figure, which is labelled "ESTIMATE — counterfactual, not measured spend or verified savings".
 - Every decision is written to a JSONL trace.
-- Payments and auth work always stays on the stronger model.
+- Routed and manual modes require the frontier model for recognized payments/auth paths. Indirect paths may escape classification. Pinned benchmarks do not apply this intervention.
 
 **How to turn it off:**
 

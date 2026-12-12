@@ -111,6 +111,11 @@ describe("historical tuning switch (evidence/harbor-smoke/successful-switch.json
   it("reproduces call 4 (the switch) and its forecast error from the trace", () => {
     const decision = at("decision", 4);
     expect(decision.pricing).toEqual(HISTORICAL);
+    expect(decision.signals).toMatchObject({ estimatedPrefixTokens: 1737, millisecondsSinceLastCall: 6 });
+    expect(decision.decision.economics).toMatchObject({
+      cacheWarm: false, stay: { uncachedInputTokens: 31, cachedReadTokens: 0, cacheWriteTokens: 1737, outputTokens: 1000 },
+      switch: { uncachedInputTokens: 31, cachedReadTokens: 0, cacheWriteTokens: 1737, outputTokens: 1000 },
+    });
     const input: SwitchInput = {
       currentPricing: HISTORICAL[GEMINI]!, candidatePricing: HISTORICAL[GROQ]!, prefixTokens: 1737, newInputTokens: 31,
       expectedOutputTokens: 1000, millisecondsSinceLastCall: 6, compactionOccurred: false, freshSubtask: false,
@@ -128,13 +133,17 @@ describe("historical tuning switch (evidence/harbor-smoke/successful-switch.json
     const current = estimateSwitch({
       ...input, currentPricing: fromRegistryCost(REGISTRY[GEMINI]!, 0, true), candidatePricing: fromRegistryCost(REGISTRY[GROQ]!, 0, true),
     });
-    expect(current.stay).toMatchObject({ cacheWriteTokens: 0, uncachedInputTokens: 1768 });
+    for (const side of [current.stay, current.switch]) {
+      expect(side).toMatchObject({ cacheWriteTokens: 0, cachedReadTokens: 0, uncachedInputTokens: 1768, outputTokens: 1000 });
+    }
     expect(usd(current.stay.totalUsd)).toBe(0.011652);
     expect(usd(current.switch.totalUsd)).toBe(0.00066056);
 
     const usage = at("usage", 4);
     expect(usage.model).toBe(GROQ);
     expect(usage.usage).toMatchObject({ input: 1204, cacheRead: 0, cacheWrite: 0, output: 29 });
+    expect(usage.usage.cost.totalFromProvider).toBe(false);
+    expect(usd(usage.usage.cost.total)).toBe(0.00021512);
     const error = forecastError(historical.switch, HISTORICAL[GROQ]!, usage.usage);
     expect(usd(error.signedUsd)).toBe(-0.00044544);
     expect(usd(error.volumeUsd)).toBe(-0.00044544);

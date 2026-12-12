@@ -74,8 +74,8 @@ Sections 1 and 2 describe the current implementation on this branch. Section 3 k
 - **The frozen traces do not price the alternative model.** All five frozen Best records log a "switch" estimate equal to the stay estimate, because 1.0.0 priced the current model again (SE-1, fixed in 2.5.0). The traces are not rewritten. The Groq figures in RESULTS come from the replay.
 - **No held-out switch.** No held-out run has recorded a successful cross-provider switch, a pass or a defined cost per pass. So switch estimates can't be checked against held-out reported usage, and context loss at a switch is shown only in tests and the tuning trace.
 - **The current implementation has no held-out evaluation.** The frozen results describe 1.0.0 code only. The 2.6.0 replay of the five decisions is offline and counterfactual. The controlled evidence in `evidence/controlled/` comes from synthetic provider responses, not live runs.
-- **Receipts can be missing.** A process killed before `session_shutdown` lacks a final receipt, as with frozen B pyinfra.
-- **Two rubric versions.** The final rubric (eight rows) and the earlier six-category audit were both reconciled in [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md), which assigns no score.
+- **Receipts can be missing.** A process killed before `session_shutdown` lacks a final receipt, as with frozen B pyinfra. The automatic on-screen summary is interactive only and is cumulative through the settled run. Headless, JSON and RPC callers can read the shutdown JSONL artifact.
+- **Two rubric versions.** The published rubric (eight rows) and the six categories used by the evaluator were reconciled in [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md), which assigns no score.
 - **Submission limits.**
   - The runner takes only the fixed held-out list (`benchmarks/heldout.json`), the smoke task or the diagnostic, not an arbitrary list of task IDs.
   - `pi install … -l` was tested offline in isolated Pi directories. The standalone Harbor command was checked with `--print-config` and a separate local-task `--dry-run`. See [READINESS.md](READINESS.md#harbor-offline-validation).

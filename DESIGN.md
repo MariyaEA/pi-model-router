@@ -19,14 +19,7 @@ Both engines implement `DecisionEngine.recommend(signals) → {model, effort, co
 
 Each fully priced decision records `decision.alternative` (`alternativeFor`): the other model priced on the same inputs, with `policyEligible`, `dispatchEligible` and `switchPermitted`. Policy can override savings. P04 rechecks revised input or an invalid cache discount before dispatch.
 
-**Tuning call 4, a real switch** ([trace](evidence/harbor-smoke/successful-switch.jsonl), not held-out): prefix 1,737, 31 new, TTL 0 (cold), output forecast 1,000. Per million (input / read / write / output): Gemini 1.50 / 0.15 / 1.50 / 9.00, Groq 0.17 / 0.09 / 0.17 / 0.36.
-
-| | Estimate | Reported by Groq | Error |
-|---|---|---|---|
-| Stay on Gemini | 1,737×1.50 + 31×1.50 + 1,000×9.00 = $0.011652 | — | — |
-| Switch to Groq (chosen) | 1,768×0.17 + 1,000×0.36 = $0.00066056 | 1,204 in, 29 out = $0.00021512 | −$0.00044544: input −$0.00009588, output −$0.00034956, cache 0 |
-
-Output is 78% of the error; about 330 of the 564 missing input tokens match the Gemini reasoning Pi drops at a switch. Call 5 (stay): $0.00057097 estimated, $0.00014015 reported; −$0.0003489 volume, −$0.00008192 cache (1,024 tokens read that TTL 0 priced cold; `scripts/switch-evidence.py`). Replaying recorded inputs with p75 = 29, call 5 misses by −$0.00008126, nearly all cache, and call 6 by −$0.00000044 ([offline replay](evidence/replay/tuning-switch-forecast-policy-2.6.0.jsonl)).
+**Tuning call 4:** 1,737 prefix tokens, 31 new, logged age 6 ms, TTL 0 ms, and 1,000 forecast outputs. Stay $0.01165200, switch $0.00066056, actual Groq $0.00021512, signed error −$0.00044544. See the [decision](evidence/harbor-smoke/successful-switch.jsonl#L17), [model change](evidence/harbor-smoke/successful-switch.jsonl#L18), [request](evidence/harbor-smoke/successful-switch.jsonl#L20), [usage](evidence/harbor-smoke/successful-switch.jsonl#L21) and [billing breakdown](SWITCH_ECONOMICS.md#call-4-billing-components).
 
 **When a switch pays** (warm Gemini stay vs cold Groq switch, same output `o`): 0.15P + 1.5n + 9o > 0.17(P+n) + 0.36o, i.e. **P < 66.5n + 432o**. At P = 60,000, n = 0 the switch costs $0.0012 more input and wins above 138.89 output tokens (**139** whole); with a hypothetical 1.25× Groq write premium, above 434.03 (**435**). With a cold Gemini cache, equal tokens and registry prices, the switch is cheaper, if policy and readiness allow it (`tests/unit/switch-economics.test.ts`).
 
@@ -36,11 +29,11 @@ Output is 78% of the error; about 330 of the 564 missing input tokens match the 
 - **Dropped by Pi** for the new model (`transformMessages`, `pi-ai/dist/api/transform-messages.js:84-130`): the other model's thinking blocks, text signatures and tool-call `thoughtSignature`s; tool-call IDs may be renormalized.
 - **Invalidated locally:** the router's warm-prefix assumption. The provider's remote cache is not cleared; the new model cannot read it.
 
-`switch_context.lost` counts these ([switchLoss](src/context/switch-loss.ts)); the next request logs `firstRequestAfterSwitch`. The real-Pi test "records what a Gemini-to-Groq switch drops" shows 3 thinking blocks and 3 signatures dropped, history kept, and the new model on the *next* request ([evidence](evidence/controlled/switch-loss-and-route.jsonl)).
+The [saved switch trace](evidence/controlled/switch-loss-and-route-policy-2.6.0.jsonl#L24) records three thinking blocks and three thought signatures dropped. The [next request](evidence/controlled/switch-loss-and-route-policy-2.6.0.jsonl#L27) uses Groq. The [runnable bidirectional Pi test](tests/integration/pi-runtime.test.ts#L816) checks outgoing tool-call/result pairing and subsequent tool execution.
 
 ## Compaction and sub-tasks
 
-Compaction is a cache reset: the prefix is cleared, spend and protected paths are kept, and the summary cost is counted once. A sub-task child starts cold, after acknowledging the handoff, with this spec ([parseSubtaskSpec](src/context/integrity.ts)):
+Compaction clears local prefix assumptions, keeps spend and protected paths, and counts the summary cost once. See the [saved compaction trace](evidence/controlled/compaction-policy-2.6.0.jsonl#L2) and [runnable Pi test](tests/integration/pi-runtime.test.ts#L910). A sub-task child starts cold with this spec ([parseSubtaskSpec](src/context/integrity.ts)):
 
 | Field | Why it exists / failure prevented | Transferred | Excluded |
 |---|---|---|---|
@@ -49,4 +42,4 @@ Compaction is a cache reset: the prefix is cleared, spend and protected paths ar
 | `relevantFiles` | Avoids search turns; also feeds the inherited P02 floor before the first request | Paths only | File contents, tool results |
 | `acceptanceCriteria` (required) | A checkable definition of done; prevents early or unverified completion | Text bullets | — |
 
-The handoff also carries spend, the invalid-usage flag and protected paths; the parent transcript, thinking and tool results are excluded. There is no observed-evidence field: error output must go in `constraints`. `subtask_requested` traces counts only ([evidence](evidence/controlled/subtask-handoff.jsonl)). Outside sub-tasks the router never rewrites a request (`mutation: "none"`).
+The handoff separately carries spend, the invalid-usage flag and protected paths. The written spec excludes parent history, thinking and tool results. Evidence must be written into the constraints. The [saved handoff trace](evidence/controlled/subtask-handoff-policy-2.6.0.jsonl#L15) logs field counts and inherited state. The [runnable child payload test](tests/integration/pi-runtime.test.ts#L1671) verifies delivery once and parent history exclusion. Outside sub-tasks the router never rewrites a request.

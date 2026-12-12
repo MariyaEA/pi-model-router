@@ -291,56 +291,73 @@ def money(value):
     return text if text not in ("", "-0") else "0"
 
 
-def tokens_cell(cost, tokens):
-    return "N/A" if cost is None or tokens is None else f"{money(cost)} ({tokens:,})"
+def lower_bound(value, partial):
+    return f"≥{value}" if partial and value != "N/A" else value
 
 
-def latency_cell(stats):
-    return f"N/A (0)" if stats["median"] is None else f"{stats['median']:g} ({stats['samples']})"
+def tokens_cell(cost, tokens, partial=False):
+    if cost is None or tokens is None:
+        return "N/A"
+    return f"{lower_bound(money(cost), partial)} ({lower_bound(f'{tokens:,}', partial)})"
+
+
+def cache_hit_cell(value, partial):
+    if value is None:
+        return "N/A"
+    return f"{value:.6g}" + (" observed" if partial else "")
+
+
+def latency_cell(stats, partial=False):
+    return "N/A (0)" if stats["median"] is None else (
+        f"{stats['median']:g} ({stats['samples']})" + (" observed" if partial else "")
+    )
 
 
 def switches_cell(item, receipt_known, receipts_missing):
     if receipts_missing == 0 and receipt_known is not None:
         return str(receipt_known)
-    return (f"N/A: {receipts_missing} receipt{'s' if receipts_missing != 1 else ''} missing; "
-            f"{item} model changes observed in usage events")
+    observed = "model changes unavailable" if item is None else f"{item} model changes observed"
+    return (f"Final count N/A: {receipts_missing} receipt{'s' if receipts_missing != 1 else ''} missing; "
+            f"{observed}")
 
 
 def markdown_table(data):
     """The primary RESULTS.md table, generated only from the audited report."""
     head = ("| Arm | Task | Pass | Cached input USD (tokens) | Uncached input USD (tokens) | Cache write USD (tokens) "
             "| Output USD (tokens) | Total USD | Cost / pass: cached / uncached / output | Cache hit "
-            "| Median LLM call ms, all calls (n) | Median LLM call ms, successful calls (n) | Wall-clock s | Switches |")
-    lines = [head, "|" + "---|" * 2 + "---|" + "---:|" * 5 + "---|" + "---:|" * 4 + "---:|"]
+            "| Median LLM call ms, all calls (n) | Median LLM call ms, successful calls (n) | Wall-clock s | Switches | Traces / receipts |")
+    lines = [head, "|" + "---|" * 2 + "---|" + "---:|" * 5 + "---|" + "---:|" * 4 + "---:|---:|"]
     for config, arm in data["arms"].items():
         for row in arm["tasks"]:
-            partial = " ᵖ" if row["cost_coverage"] == "partial" else ""
+            partial = row["cost_coverage"] == "partial"
             t, c = row["tokens"], row["cost_usd"]
             lines.append(" | ".join([
                 f"| {config}", f"`{row['task']}`", f"{int(row['reward'] == 1)}/1" if row["reward"] is not None else "N/A",
-                tokens_cell(c["cacheRead"], t["cacheRead"]), tokens_cell(c["input"], t["input"]),
-                tokens_cell(c["cacheWrite"], t["cacheWrite"]), tokens_cell(c["output"], t["output"]),
-                money(c["total"]) + partial,
+                tokens_cell(c["cacheRead"], t["cacheRead"], partial), tokens_cell(c["input"], t["input"], partial),
+                tokens_cell(c["cacheWrite"], t["cacheWrite"], partial), tokens_cell(c["output"], t["output"], partial),
+                lower_bound(money(c["total"]), partial),
                 "N/A / N/A / N/A (0 passes)" if row["reward"] != 1 else "see total",
-                "N/A" if row["cache_hit"] is None else f"{row['cache_hit']:.6g}",
-                latency_cell(row["provider_latency_ms"]), latency_cell(row["provider_latency_ms_successful"]),
+                cache_hit_cell(row["cache_hit"], partial),
+                latency_cell(row["provider_latency_ms"], partial), latency_cell(row["provider_latency_ms_successful"], partial),
                 "N/A" if row["wall_seconds"] is None else f"{row['wall_seconds']:g}",
                 switches_cell(row["observed_model_changes"], row["switches"], 0 if row["receipt_complete"] else 1),
+                f"{int(row['trace_available'])}/1 / {int(row['receipt_complete'])}/1",
             ]) + " |")
         s = arm["summary"]
         t, c, w, p = s["tokens"], s["cost_usd"], s["wall_seconds_per_task"], s["cost_per_pass_components_usd"]
         per_pass = (f"N/A / N/A / N/A ({p['undefined_reason']})" if p["undefined_reason"]
                     else f"{money(p['cached_input'])} / {money(p['uncached_input'])} / {money(p['output'])}")
-        partial = " ᵖ" if s["cost_coverage"] == "partial" else ""
+        partial = s["cost_coverage"] == "partial"
         lines.append(" | ".join([
             f"| **{config}**", f"**all {s['expected']}**", f"**{s['passed']}/{s['expected']}**",
-            tokens_cell(c["cacheRead"], t["cacheRead"]), tokens_cell(c["input"], t["input"]),
-            tokens_cell(c["cacheWrite"], t["cacheWrite"]), tokens_cell(c["output"], t["output"]),
-            f"**{money(c['total'])}**{partial}", f"**{per_pass}**",
-            "N/A" if s["cache_hit"] is None else f"{s['cache_hit']:.6g}",
-            latency_cell(s["provider_latency_ms"]), latency_cell(s["provider_latency_ms_successful"]),
+            tokens_cell(c["cacheRead"], t["cacheRead"], partial), tokens_cell(c["input"], t["input"], partial),
+            tokens_cell(c["cacheWrite"], t["cacheWrite"], partial), tokens_cell(c["output"], t["output"], partial),
+            f"**{lower_bound(money(c['total']), partial)}**", f"**{per_pass}**",
+            cache_hit_cell(s["cache_hit"], partial),
+            latency_cell(s["provider_latency_ms"], partial), latency_cell(s["provider_latency_ms_successful"], partial),
             f"mean {w['mean']:.6g} / median {w['median']:.6g} per task (sum {w['sum']:.7g}, n={w['tasks']})",
             switches_cell(s["observed_model_changes"], s["switches"], s["receipts_missing"]),
+            f"{s['trace_coverage']}/{s['expected']} / {s['receipt_coverage']}/{s['expected']}",
         ]) + " |")
     return "\n".join(lines)
 

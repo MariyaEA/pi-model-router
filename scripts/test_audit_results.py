@@ -53,6 +53,21 @@ class AuditTests(unittest.TestCase):
         self.assertIsNone(arms["B"]["summary"]["switches"])  # missing receipt stays N/A, never 0
         self.assertEqual(len([row for arm in arms.values() for row in arm["tasks"]]), 15)
 
+    def test_frozen_markdown_labels_b_usage_bounds_without_bounding_latency(self):
+        root = audit["ROOT"]
+        table = audit["markdown_table"](audit["report"](root / "runs", root / "traces"))
+        task = next(line for line in table.splitlines() if line.startswith("| B | `pyinfra-"))
+        arm = next(line for line in table.splitlines() if line.startswith("| **B**"))
+        for cell in ("≥0.00009216 (≥1,024)", "≥0.00014059 (≥827)", "≥0 (≥0)",
+                     "≥0.00009036 (≥251)", "≥0.00032311", "0.553214 observed", "1084 (1) observed",
+                     "3017.06", "Final count N/A: 1 receipt missing; 0 model changes observed", "1/1 / 0/1"):
+            self.assertIn(f" | {cell} |", task)
+        for cell in ("≥0.00806446 (≥47,438)", "**≥0.00866458**", "0.0655557 observed", "842 (19) observed",
+                     "mean 807.586 / median 279.564 per task (sum 4037.932, n=5)", "5/5 / 4/5"):
+            self.assertIn(f" | {cell} |", arm)
+        self.assertNotIn("≥1084", task)
+        self.assertNotIn("≥842", arm)
+
     def test_cost_per_pass_splits_components_only_when_tasks_pass(self):
         costs = {"input": 0.3, "cacheRead": 0.1, "cacheWrite": 0.0, "output": 0.6, "total": 1.0}
         self.assertEqual(audit["cost_per_pass"](costs, 2), {"undefined_reason": None, "cached_input": 0.05,

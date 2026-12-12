@@ -128,6 +128,13 @@ export interface StatusInput {
   manualSelection: string | null;
 }
 
+export function describeTaskReceipt(reportedCostUsd: number, pinnedA: PinnedAEstimate, incomplete: boolean): string {
+  return [
+    `Run complete. Session reported usage cost: ${money(reportedCostUsd)}${incomplete ? " (observed subtotal; usage incomplete)" : ""}.`,
+    `${pinnedA.label}: pinning to ${pinnedA.model} would cost about ${money(pinnedA.callsRepriced ? pinnedA.componentRepricedUsd : null)} at registry rates on the same reported token counts.`,
+  ].join("\n");
+}
+
 export function describeStatus(input: StatusInput): string {
   const recent = input.decisions.slice(-5);
   const mix = Object.entries(input.modelMix).map(([model, count]) => `${model} ×${count}`).join(", ") || "none";

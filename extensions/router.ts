@@ -18,7 +18,7 @@ import { hasResponseHeadroom, RoutingCoordinator } from
 import { createEngine } from
   "../src/engines/index.ts";
 
-import { describeStatus, pinnedAEstimate as buildPinnedAEstimate, repriceAtA, type DecisionSummary } from "../src/explain/route-status.ts";
+import { describeStatus, describeTaskReceipt, pinnedAEstimate as buildPinnedAEstimate, repriceAtA, type DecisionSummary } from "../src/explain/route-status.ts";
 import { payloadReasoningFields, switchLoss, type SwitchLoss } from "../src/context/switch-loss.ts";
 import { cacheAssumptions, forecastOutput, forecastError, logicalPrefix, matchesPrefix, FORECAST_VERSION } from "../src/economics/forecast.ts";
 import { estimateCall, type CallEstimate } from "../src/economics/estimator.ts";
@@ -142,6 +142,7 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
   let invalidUsage = false;
   let recoveryCharged = false;
   let callId = 0;
+  let lastDisplayedReceiptCall = 0;
   let deadline: TurnDeadline | undefined;
   let retryPending = false;
   let providerStartedAt: number | undefined;
@@ -889,6 +890,12 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     syncAuxiliary(ctx);
     finishDeadline();
     testCalls.clear();
+    if (ctx.mode === "tui" && ctx.hasUI && callId > lastDisplayedReceiptCall) {
+      lastDisplayedReceiptCall = callId;
+      const summary = receipt();
+      ctx.ui.notify(describeTaskReceipt(summary.reportedCostUsd, summary.pinnedAEstimate,
+        summary.usageAccountingIncomplete || summary.missingUsage > 0), "info");
+    }
   });
 
   pi.on("session_compact", (event, ctx) => {
