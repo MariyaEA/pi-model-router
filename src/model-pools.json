@@ -18,7 +18,11 @@
       "provider": "openrouter", "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "credential": "OPENROUTER_API_KEY", "host": "openrouter.ai", "baseUrl": "https://openrouter.ai/api/v1",
       "intervalMs": 5000, "ttlVariable": "ROUTER_OPENROUTER_CACHE_TTL_MS",
-      "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields; recovery cache behavior unverified"
+      "cacheEvidence": "Pi 1.8.0 OpenAI-compatible cached token fields; recovery cache behavior unverified",
+      "openRouterRouting": {
+        "allow_fallbacks": false,
+        "max_price": { "prompt": 0, "completion": 0, "image": 0, "audio": 0, "request": 0 }
+      }
     },
     "economy": {
       "provider": "nvidia", "id": "nvidia/nemotron-3.5-lightning-30b-a3b",

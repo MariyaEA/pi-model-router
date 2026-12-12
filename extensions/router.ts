@@ -29,6 +29,8 @@ import { TraceRecorder } from
 import {
   selectModelPool,
   recoveryRegistryIsSafe,
+  requiredOpenRouterRouting,
+  openRouterRoutingSatisfies,
   modelKey,
 } from "../src/models.ts";
 
@@ -366,8 +368,9 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
     });
   }
 
-  // Pi 1.8.0 sends compaction and branch-summary requests outside before_provider_request,
-  // so the recovery price guard cannot be applied to them. Recovery vetoes them outright.
+  // Pi 1.8.0 sends compaction and branch-summary requests outside before_provider_request.
+  // They inherit the model-configured OpenRouter routing, but the router cannot verify their
+  // payload, pace them or see their cost before dispatch, so recovery still vetoes them.
   function vetoRecoverySummary(source: "compaction" | "tree_summary") {
     if (pool.name !== "recovery") return;
     trace.write("budget_or_policy_block", {
@@ -626,24 +629,18 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       block(ctx, "pin_mismatch", "Benchmark pin changed before dispatch");
       return;
     }
-    let payload = event.payload;
+    const payload = event.payload;
     if (pool.name === "recovery") {
+      // Verify only. The zero-price, no-fallback routing is applied by Pi from model configuration
+      // (models.json modelOverrides.compat.openRouterRouting); the router never rewrites the request.
       const model = ctx.model;
+      const routing = model ? requiredOpenRouterRouting(pool, model) : undefined;
       if (!model || !recoveryRegistryIsSafe(pool, model) || !recoveryConfigurationValid(ctx) ||
           !payload || typeof payload !== "object" ||
-          !("model" in payload) || payload.model !== model.id || "models" in payload) {
-        block(ctx, "recovery_request_mismatch", "Recovery request diverged from the configured zero-price model or endpoint");
+          !("model" in payload) || payload.model !== model.id || "models" in payload ||
+          (routing && !openRouterRoutingSatisfies(routing, "provider" in payload ? payload.provider : undefined))) {
+        block(ctx, "recovery_request_mismatch", "Recovery request diverged from the configured zero-price model, routing or endpoint");
         return;
-      }
-      if (model.provider === "openrouter") {
-        const provider = "provider" in payload && payload.provider && typeof payload.provider === "object"
-          ? payload.provider : {};
-        payload = {
-          ...payload,
-          provider: { ...provider, allow_fallbacks: false, max_price: {
-            prompt: 0, completion: 0, image: 0, audio: 0, request: 0,
-          } },
-        };
       }
     }
     const fingerprint = contextFingerprint(payload);
@@ -664,9 +661,8 @@ export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
       dispatchEvidence: "payload_handoff",
       modelPool: pool.name,
       fingerprint,
-      mutation: payload === event.payload ? "none" : "recovery_price_guard",
+      mutation: "none",
     });
-    if (payload !== event.payload) return payload;
   });
 
   pi.on("tool_call", (event, ctx) => {

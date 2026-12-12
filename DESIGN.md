@@ -1,27 +1,47 @@
-# Routed Pi harness
+# Routed Pi harness: design
 
-## Architecture and policy
+**Setup:** Pi 1.8.0 and Harbor 0.28.0, using the adapter `benchmarks.harbor_adapter:RoutedPi`. The router is one extension, [extensions/router.ts](extensions/router.ts). The frozen results came from `000e4fe` (policy 1.0.0). This document describes the current code (policy 2.4.0, [POLICY.md](POLICY.md)).
 
-Pi 1.8.0 runs the agent. Harbor 0.28.0 supplies evaluation environments and verification. The extension observes runtime signals, asks one of two deterministic engines for a recommendation, applies independent policy and switching economics, then requests model and effort changes through Pi. See POLICY.md for the routed, manual, and pinned modes and their enforcement boundaries.
+## Engines and interface
 
-The cost projection prices uncached input, cache reads, cache writes, and output separately. It uses registry rates and the recent successful per-model output p75, with a 1,000-token cold-start assumption. Staying may benefit from a reusable prefix. Switching invalidates that local assumption. Provider TTL is unknown by default. A versioned operator assumption enables reuse modeling after a matching logical prefix and successful cache-read observation. An estimate and Pi-reported usage serve different purposes. Neither establishes billed spend.
+Both engines implement `DecisionEngine.recommend(signals) → {model, effort, confidence, reason}` ([src/types.ts](src/types.ts)), and `createEngine` picks one. Neither calls an LLM; Jev was not used. [RulesEngine](src/engines/rules-engine.ts) escalates after 2 consecutive tool or test failures and steps down after 3 successful steps. [AdaptiveEngine](src/engines/adaptive-engine.ts) escalates at risk ≥ 4 (2 × tool + 3 × test failures) and steps down at risk 0 after 3 successes. [RoutingCoordinator.decide](src/routing/coordinator.ts) then applies, in order, `enforcePolicy` ([src/policy/enforce.ts](src/policy/enforce.ts)), switch economics, provider readiness and the projected budget.
 
-## Same-session switches
+## Routing levels
 
-The router compares logical snapshots immediately before and after Pi changes the selected model and effort. Each snapshot records the session ID and fingerprints of the system prompt, the projected transcript, and active tool declarations with schemas. The projected transcript contains ordered messages and tool call/result relationships. A mismatch blocks the turn. The router traces the requested and effective model and effort, the logical context at Pi’s final context hook, and a separate fingerprint of the provider payload.
+| Level | Context the model receives | Cost |
+|---|---|---|
+| Same-session switch: Pi `setModel` / `setThinkingLevel`, effective at the next LLM call | Pi's full transcript, never edited by the router | The new model reads the whole prefix cold |
+| Fresh sub-task: `/route-subtask` via `newSession.setup` | Only the written spec (`buildSubtaskPrompt`) | A short cold prefix; spend and protected paths are inherited |
 
-The logical snapshot supports comparison at the same lifecycle boundary. Wire payloads can differ in tool argument encoding, call IDs, and provider-specific reasoning data. Controlled Pi integration tests verify both switch directions with existing tool history and a successful tool after each switch. They do not establish universal compatibility across providers or actual remote cache reuse.
+## Switch cost
 
-## Compaction and subtasks
+[estimateSwitch](src/economics/estimator.ts) prices uncached input, cache reads, cache writes and output for both staying and switching.
 
-On successful Pi compaction, the extension clears reusable-prefix size and age while retaining protected-path history and task spend. Pi’s default summarizer bypasses the router’s provider request hook and its request pacing and deadline enforcement. The extension accounts for reported summary usage and links the compaction entry ID to later context, decisions, and request traces. After compaction, when Pi’s context count is unavailable, the estimator uses Pi’s message-token heuristic for the projected transcript. A failed response cannot repopulate the reusable prefix. Local invalidation does not clear remote caches.
+- **Warm vs cold:** a stay counts as warm only if the session, model and prefix all match, a cache read was observed, and a configured TTL is still running. A switch is always cold. Provider TTLs are unknown, so without `ROUTER_*_CACHE_TTL_MS` every stay is cold.
+- **Output:** [forecastOutput](src/economics/forecast.ts) uses the p75 of the model's last 8 outputs, or 1,000 tokens when there are none.
+- **Cache writes:** both pools cache implicitly, so a cold prefix is priced as uncached input with no write premium. This is deliberate. [fromRegistryCost](src/economics/provider-pricing.ts) keeps a zero registry write rate at zero, whereas policy 1.0.0 used the input rate.
 
-`/route-subtask` validates a written objective, constraints, relevant files, and acceptance criteria before session replacement. Pi’s `newSession.setup` writes a custom metadata entry in the child. The replacement router validates and acknowledges that entry during `session_start`. Only then does the command submit the specification as one literal user prompt. The child uses Pi’s normal system and tool configuration, a distinct session ID, and a cold local prefix. It inherits accrued parent task cost, invalid-accounting status, and observed protected paths, and adds the specification’s relevant files before routing its first request. It starts with fresh progress signals. Unrelated new sessions do not receive the handoff.
+**Example** (`tests/unit/forecast.test.ts`). Rates per million tokens are Gemini 1.50 input / 0.15 cache read / 9.00 output and Groq 0.17 / 0.09 / 0.36. The prefix is 100,000 tokens, with 100 new input and 100 output tokens and a Gemini TTL of 10 ms.
 
-At startup, resume, or fork, the router rebuilds cold state from Pi’s selected raw branch. It counts assistant and compaction usage once, recovers protected tool paths, and applies an acknowledged subtask’s opening balance and relevant files once. Missing or invalid usage blocks routed admission. The branch balance does not reconcile concurrent branches or spending in a child with a reopened parent.
+| Since last call | Stay on Gemini | Switch to Groq | Result |
+|---|---|---|---|
+| 9 ms (warm) | 100,000×0.15 + 100×1.50 + 100×9.00 = **$0.016050** | 100,100×0.17 + 100×0.36 = **$0.017053** | Stay |
+| 10 ms (cold) | 100,100×1.50 + 100×9.00 = **$0.151050** | **$0.017053** | Switch; saves $0.133997 |
 
-An invalid or unacknowledged handoff blocks child requests in all modes. Recover by reopening a valid parent and reissuing the command, or by starting an unrelated new session. Pi may already have replaced the parent before reporting the error. The tests use a Pi 1.8.0 SDK host that rebinds the replacement before delivery. Pi’s shipped interactive, print/JSON, and RPC hosts configure that ordering in source. Arbitrary SDK embeddings are unverified.
+An optional switch needs savings above 0. A mandatory escalation or an admitted latency fallback overrides that, within policy and budget. `scripts/switch-evidence.py` reconciles tuning call 5: the forecast was $0.00043082 too high, of which $0.0003489 came from volume and $0.00008192 from the cache.
 
-## Evidence boundary
+## What a switch preserves and loses
 
-The controlled Pi tests intercept transport. They verify lifecycle behavior without contacting providers. The frozen Harbor evaluation and earlier smoke records are preserved separately. The earlier successful smoke switch establishes feasibility for that run, while the frozen held-out Best arm recorded no successful switch. See RESULTS.md for historical outcomes.
+- **Preserved:** Pi keeps the session ID, system prompt, ordered transcript (with tool calls and results), tool schemas, spend and protected-path history.
+- **Changed in the next request to a different model** (Pi `transformMessages`, `pi-ai/dist/api/transform-messages.js:87-125`): the other model's thinking blocks are dropped, `thoughtSignature` and text signatures are stripped, and tool-call IDs are normalized and remapped.
+- **Lost:** the router's warm-prefix assumption (`invalidatePrefix`, and `observedCache` is cleared on `model_select`), plus the provider cache. The wire format also changes.
+
+**Checks.** `logicalSnapshot` fingerprints session ID, system prompt, messages and tool schemas before and after a switch ([src/context/integrity.ts](src/context/integrity.ts)), logs `switch_context`, and blocks the turn on any difference. `pi-runtime.test.ts` "preserves logical context and executes a tool after a live %s" switches both ways in a real Pi session and asserts equal snapshots, the new model and effort on the *next* request, history, schema and paired call/result IDs in both provider bodies, and a successful tool call. Real-provider caching and thinking are untested.
+
+## Compaction and sub-tasks
+
+Compaction is a cache reset: the prefix is cleared, spend and protected paths are kept, and summary cost is counted once. Pi's summarizer skips `before_provider_request`, so pacing and the deadline don't apply; recovery mode vetoes it. A sub-task child starts only after acknowledging the handoff and gets the spec once. On resume or fork, [restoreBranch](src/context/session-history.ts) rebuilds the branch's state, cold.
+
+## No request rewriting
+
+Outside sub-tasks the router never edits Pi's request: it logs `mutation: "none"` and its hook returns nothing. The recovery pool's no-fallback, zero-price OpenRouter routing is set in Pi's `models.json` (`modelOverrides.compat.openRouterRouting`, generated by `recoveryModelsJson`). The router only verifies it (`openRouterRoutingSatisfies`) and blocks, never repairs, a missing or altered value. Recovery runs at `972da4f`/`dc37616` still added the fields in the hook ([KNOWN_GAPS.md](KNOWN_GAPS.md)).

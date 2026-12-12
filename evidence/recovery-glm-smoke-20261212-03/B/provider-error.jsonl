@@ -1,0 +1,1 @@
+{"timestamp": "2026-12-12T13:56:02.661Z", "provider": "nvidia", "model": "z-ai/glm-5.3-flash", "stopReason": "error", "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)"}

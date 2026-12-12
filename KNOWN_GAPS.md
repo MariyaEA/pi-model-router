@@ -1,64 +1,98 @@
 # Known gaps
 
-## Current runtime limits
+Sections 1 and 2 describe the current implementation on this branch. Section 3 keeps the limitations recorded for the frozen evaluated implementation `000e4fe`, and section 4 covers later supplementary runs and tooling. A historical item that has since been fixed is marked, not removed.
 
-- A timeout or a policy abort can terminate the active Pi agent run and end a headless benchmark task.
-- Manual routing-off mode disables router budget enforcement. The router’s projected budget does not guarantee billed spend.
-- Pi’s default compaction requests bypass the router’s provider payload hook and are outside router-owned pacing and request deadline enforcement. Available summary usage is included in task accounting. Other auxiliary requests may also fall outside the deadline boundary.
-- The response window is an admission assumption. A provider can take longer, fail, or continue processing after local cancellation.
-- Provider cooldown is local to the extension instance. Admission avoids waits that would consume the response window, but cannot account for other callers, provider quotas, or every adapter-internal retry. A payload handoff is counted conservatively when Pi cannot confirm dispatch.
-- Manual restoration preflight can catch missing configuration before interruption. Pi does not offer an atomic restore operation. A later failure may leave routed mode active with the original work already interrupted.
+## 1. Current implementation limitations
 
-- Context fingerprints compare Pi's logical state at the same boundary. Provider wire formats and model interpretation can differ. Switching and compaction reset local cache assumptions without clearing a remote provider cache.
-- Runtime replacement restores the selected Pi branch only. An acknowledged child carries its opening balance forward once. There is no ledger across branches or runtimes, no reconciliation of reopened parents with later child spending, and no recovery of charges missing from Pi usage. Missing or invalid assistant or compaction usage blocks routed admission.
-- Pi can replace the parent before a child initialization error is reported. Invalid or unacknowledged handoff state blocks child requests, including in manual mode. Reopen a valid parent and reissue the subtask, or start a new unrelated session. The command does not retry failed delivery.
-- Handoff was tested with a real Pi 1.8.0 runtime, intercepted transport, and print-mode bindings in an SDK fixture. The shipped interactive, print/JSON, and RPC host wiring was inspected for rebinding before the delivery callback. CLI end-to-end runs and SDK hosts that omit or alter rebinding remain unverified.
+**Runtime control**
+- A deadline timeout or policy block calls Pi’s session-wide `abort()`. That ends the active agent run and can end a headless benchmark task.
+- Cancellation is cooperative. The 15,000 ms deadline and 5,000 ms response reserve are admission rules, not a hard real-time bound. A provider can respond late, fail, or continue processing after local cancellation.
+- Provider pacing history is local to one extension instance. It cannot see other callers, provider quotas or adapter-internal retries. A payload handoff is counted as an attempt even when Pi cannot confirm network dispatch.
+- Manual mode (`/route off`) disables routing, deadlines, projected-budget checks and router pacing. Allowlist and protected-path checks remain. Pi has no atomic restore, so a restoration failure after cancellation leaves routed mode active with the run already interrupted.
+- Pinned mode (benchmark A/B) keeps the pin guard and passive traces only. It skips protected-tool intervention, budget, deadline and pacing, so A and B differ from Best in more than model choice.
 
-## Current submission evidence gaps
+**Policy and accounting**
+- **Policy versions.**
+  - The frozen results came from policy **1.0.0** (`000e4fe`). The current code runs **2.4.0**. Questions about the five frozen Best decisions are about 1.0.0 behaviour.
+  - Those decisions were replayed offline under 2.4.0, and both engines still stay ([evidence/replay/](evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl)).
+  - The replay is a counterfactual, not a result. It assumes both providers were ready, because the frozen run recorded no readiness.
+  - Commits `972da4f` and `dc37616` changed behaviour while still labelled 2.3.0. Version 2.4.0 now covers them ([POLICY.md](POLICY.md#version-history)).
+- **Policy files.** The rule values live in `src/policy/config.ts` and the allowed models in `src/model-pools.json`. Engine thresholds live in the engine source, not in a policy file.
+- Protected-path detection covers structured `path` fields and recognizable literal shell paths. It cannot resolve every expansion, symlink, glob, computed path or external process.
+- The USD 2 ceiling is checked against Pi-reported usage and registry-based projections. It cannot guarantee invoiced spend.
+- Accounting is branch-local across resume and fork. There is no cross-branch ledger, and a reopened parent is not reconciled with later child spending. Charges with no durable Pi assistant, compaction, `usage` or `branch_summary` entry cannot be counted. Missing or invalid usage in those entries blocks routed admission.
+- In the original pool, Pi’s compaction and tree-summary requests bypass `before_provider_request`, so they fall outside router pacing and the turn deadline. Their reported cost is counted.
 
-- Switch economics: the adapter cache fields and controlled forecasts are tested. Official provider TTLs and invoice prices remain unknown. Usage without a durable Pi assistant, compaction, branch-summary or usage entry cannot be reconstructed, including provider-side retries or charges with no returned usage and tool-nested usage without a separate supported entry.
-- Policy and context: the tests cover Pi lifecycle and observable paths. Remote cancellation, complete shell path coverage, and all SDK embedding configurations remain unverified.
-- Results integrity: all original task outcomes are present. B has a missing receipt and a partial usage subtotal. The frozen traces lack effective thinking effort and network dispatch confirmation. No new successful held-out comparison exists.
-- Calibrated claims: two original prediction outcomes remain unresolved. The full-set Brier score is undefined. Invoice savings and quality preservation remain unestablished.
-- Explanation: a process killed before shutdown can lack a receipt. Offline provider preflight cannot confirm available quota or remote access.
-- The local interim scenario rubrics are retained. The final evaluator’s full scoring text was unavailable, so [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) maps the supplied requirements without claiming a score.
+**Context**
+- **Recovery routing depends on Pi configuration.**
+  - The current code no longer edits requests. Pi applies the no-fallback, zero-price OpenRouter routing from `models.json` `modelOverrides.compat.openRouterRouting`, and the router fails closed if it is absent or altered.
+  - The adapter writes that file to `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}`. This is tested offline (`scripts/test_audit_results.py`) but has not run inside a live Harbor container, and no live run was made after the change.
+  - Harbor 0.28.0's Pi agent moves Pi to an isolated config directory (`/tmp/harbor-pi-agent`) only for custom endpoints or MCP servers (`harbor/agents/installed/pi.py:495-507`).
+  - Recovery uses the built-in `--provider openrouter` with neither, and install and run both go through `exec_as_agent` as the same user, so Pi reads the file the adapter wrote. This was checked by reading Harbor's source, not by a live run.
+  - If a future Harbor setup does isolate the directory, the router blocks the request rather than sending it unguarded.
+- Context fingerprints compare Pi’s logical state at the same boundary. They do not prove semantic equivalence. Provider wire formats and model interpretation can differ, and local invalidation does not clear remote caches.
+- Subtask handoff was tested with a real Pi 1.8.0 SDK host and intercepted transport. Pi’s shipped interactive, print/JSON and RPC hosts were inspected, not run end-to-end. Other SDK embeddings are unverified.
 
-## Historical evaluation limitations
+**Recovery pool** (see [RECOVERY.md](RECOVERY.md))
+- Compaction and summarized tree navigation are vetoed, so a recovery session cannot shrink its context and fails at the model’s context limit.
+- A nonzero reported cost blocks later turns but cannot prevent the call that incurred it.
+- B’s `medium` effort is not transmitted to NVIDIA Lightning. Its catalog entry does not support a reasoning-effort parameter.
+- Equal zero tariffs mean Best never makes a cost-motivated downgrade. Only P02, economy-to-frontier escalation and latency fallback can switch.
+- The 5,000 ms recovery pacing is an assumption, not a published quota.
 
-The bullets and evaluation notes below describe the historical frozen submission. See POLICY.md for the current runtime controls, their verification scope, and remaining operating limits.
+**Network and authorization**
+- Harbor reported a public network policy and ignored `--allow-agent-host`. Endpoint restriction comes only from router validation, so restricted egress must not be claimed.
+- Live smoke, held-out and recovery diagnostic runs each require explicit environment flags (`ROUTER_ALLOW_LIVE_SMOKE`, `ROUTER_ALLOW_OFFICIAL`, `ROUTER_ALLOW_RECOVERY_DIAGNOSTIC`) and a new run ID. Credential checks confirm presence only, not validity, quota or billing eligibility.
 
-- Official evaluation outcomes and complete trace coverage must be verified after execution.
-- Cache TTL is conservative and not provider-calibrated; registry-derived costs are not billed invoices.
-- Cross-provider tool compatibility is not established for every task.
-- Protected-path detection is heuristic; the budget guard is based on estimated future usage.
-- Latency target is not a hard enforced limit; pacing is session-local and quota failures remain possible.
-- Fresh-subtask session lifecycle and compaction behavior require additional integration validation.
-- Fingerprints do not prove semantic context preservation.
-- Core tests do not establish full extension type safety or integration correctness.
-- Baseline B retains protected-tool enforcement, which can confound comparison.
+## 2. Current evidence gaps
+
+- **Original-pool readiness.** No current-code run on the original Gemini/Groq pool has completed. The smoke `smoke-20261212-02` (source hashes match `198d3ee`) ended on a Gemini HTTP 429 free-tier daily limit. It is preserved in [evidence/original-pool-smoke-20261212-02/](evidence/original-pool-smoke-20261212-02/SOURCE.md). Recovery success does not establish original-pool readiness.
+- **Recovery diagnostic is incomplete.** `diagnostic-20261212-01` ran arm A only. It scored 0/5, with 47 request events, 27 successful responses and 20 OpenRouter 429 `free-models-per-day` rejections. The arm checker stopped the run, so B and Best have no results.
+- **OpenRouter quota accounting is not visible.** The preserved traces show 57 successful OpenRouter responses on 2026-12-12 against an advertised limit of 50. The router's counts are therefore not OpenRouter's counts, and the remaining allowance can only be checked in the account ([READINESS.md](READINESS.md#openrouter-quota)).
+- **Recovery price ratio is unestablished.** Both recovery models have zero registry tariffs, so the required 3× difference is not shown, and recovery runs cannot test savings.
+- **Recovery held-out performance is unestablished.** One successful smoke task does not establish held-out performance or relative model capability. Standalone Lightning API probes were run but not preserved, so their timings are no longer cited.
+- **Invoices are unverified.** All costs are Pi registry-derived or provider-reported usage. OpenRouter reported $0 per call. Harbor recorded `cost_usd: null`. No invoice has been reconciled.
+- **Cache TTLs are unmeasured.** Provider TTLs remain unknown and forecasts stay cold unless an operator sets a TTL. OpenRouter cache reads were observed in the diagnostic (837,344 tokens) without a TTL measurement.
+- **Prediction outcomes depend on the reading.** Under the committed operational definition, P1=0, P2=0 and P3=1, for a Brier score of 0.1104667. That 0 means no documented matching event, not proof it never happened.
+  - P1's floor was never exercised.
+  - P2's raw provider payloads were not preserved across the window, and NVIDIA's 0 cache reads are unclassified.
+  - Under the evidence-coverage reading, P1 and P2 are unresolved and the full-set score is undefined.
+  - A narrow reading of P3 gives 0.1438.
+  - See [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md).
+- **No held-out switch.** No held-out run has recorded a successful cross-provider switch, a pass or a defined cost per pass. So switch estimates can't be checked against held-out reported usage, and context loss at a switch is shown only in tests and the tuning trace.
+- **The current implementation has no held-out evaluation.** The frozen results describe 1.0.0 code only. The 2.4.0 replay of the five decisions is offline and counterfactual.
+- **Receipts can be missing.** A process killed before `session_shutdown` lacks a final receipt, as with frozen B pyinfra.
+- **Two rubric versions.** The final rubric (eight rows) and the earlier six-category audit were both reconciled in [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md), which assigns no score.
+- **Submission limits.**
+  - The runner takes only the fixed held-out list (`benchmarks/heldout.json`), the smoke task or the diagnostic, not an arbitrary list of task IDs.
+  - `pi install` was inspected (`pi --help`) but not run; the tested method is `pi --extension`.
+  - DESIGN.md's two-page length was checked by one local render (headless Chrome, Letter and A4, 11 pt), not by the grader's renderer.
+- **Unpreserved local artifacts.** Pi session logs and Harbor job logs for the smokes were not copied into `evidence/` because they hold prompts, model output and local paths. The earlier failed held-out attempt (`artifacts/heldout-previous-20261212-110453`) is local only.
+
+## 3. Historical limitations of the frozen evaluation (`000e4fe`)
+
+These are preserved as recorded for the official submission. Bracketed notes say what the current branch changed. They do not alter the frozen results.
+
+- All 15 official trials and traces were collected. All rewards were zero, and one B trial timed out without a receipt. Best never switched and never completed a successful call.
+- There is no invoice reconciliation or held-out cost calibration. Registry input and output price ratios are 8.82× and 25×; paid ratios are unverified.
+- Cache TTL was a global zero and did not reproduce observed provider cache warmth.
+- Protected-path detection is heuristic, and the budget guard used estimated future usage.
+- The latency target was not enforced. [Current: P05 deadline and response-window admission exist but remain cooperative.]
+- Pacing was session-local and quota failures remained possible. Frozen A and Best hit Gemini 429s, and B hit Groq 413s.
+- Fresh-subtask lifecycle and compaction lacked integration validation. [Current: covered by real-Pi tests with intercepted transport; no live end-to-end run.]
+- Core tests did not establish extension type safety. [Current: typecheck against pinned Pi 1.8.0 declarations.]
+- Baseline B retained protected-tool enforcement, which can confound the comparison. [Current: pinned A/B skip protected-tool intervention.]
+- `/route off` did not restore the original model. [Current: it restores the last engineer-selected model and effort.]
+- Effective thinking effort and network dispatch confirmation are absent from the frozen traces.
 - Five held-out tasks cannot establish broad generalization.
-- Offline runtime extraction and architecture compatibility depend on the environment; extraction into /usr/local may affect existing tools.
-- Public Harbor network policy ignores run-specific host allowlists; do not claim restricted egress.
-- `/route off` does not automatically restore the original model.
-- Recovery vetoes compaction and tree summaries, so recovery sessions cannot reduce context and fail at the context limit. B’s `medium` effort is not transmitted to NVIDIA. Equal zero recovery tariffs prevent cost-driven downgrades; only mandatory escalation (P02 or economy-to-frontier) and latency-fallback switches remain.
-- Previous smoke evidence predates the final freeze; it is not proof of final-build behavior.
+- Runtime extraction into `/usr/local` depends on the container image. [Current: the recovery smoke and diagnostic extracted and ran the archived Pi 1.8.0 runtime in Harbor containers.]
+- Earlier smoke evidence predates the freeze and is not proof of final-build behaviour.
+- The first recovery experiment (`9c8d5b7`) used zero-priced GLM and Nemotron entries and was isolated from the evaluated implementation. [Current: recovery is a selectable pool on this branch; see RECOVERY.md.]
+- Dependency installation reported two low-severity vulnerabilities. No forced upgrades were applied.
 
-## Final evaluation update
+## 4. Historical limitations of later supplementary runs and tooling
 
-All 15 official trials and traces were collected. All rewards were zero; one B trial timed out without a receipt. Best never switched. No independent invoice reconciliation or successful held-out cost calibration is available. Prediction mechanisms remain incompletely verified across tuning and held-out runs. Registry input and output price ratios are 8.82 and 25 respectively; actual paid price ratios are unverified.
+These runs and tools are not part of the frozen evaluation. Bracketed notes describe the current state.
 
-## Recovery limitations
-
-Alternative providers passed independent smoke tests but
-have zero registry prices. The required price ratio is
-not established. No official rerun was performed with
-these providers. Recovery code is isolated at commit 9c8d5b7.
-
-## Rubric review limitations
-The final official results are collected; the earlier pending-verification note is superseded. No successful held-out call sequence exists for Best. Cache TTL=0 does not reproduce observed provider cache warmth. The fresh-session command and compaction hook have not been validated end-to-end. A definitive causal Brier score is unavailable. The new audit computes from preserved traces, not provider invoices. A clean-machine installation remains unverified. Recovery model pricing does not demonstrate the required 3× ratio. No official rerun or implementation modification was made during this documentation review.
-
-The previous extension typecheck limitation has been
-addressed using pinned Pi 1.8.0 declarations and TypeScript
-import configuration. Live runtime validation remains limited.
-Dependency installation reported two low-severity vulnerabilities;
-no forced dependency upgrades were applied.
+- The recovery runs at `972da4f` and `dc37616` (`smoke-20261212-04` and `diagnostic-20261212-01`) changed the OpenRouter request in the router hook. Their traces record `mutation: "recovery_price_guard"`, and they are not official results. [Current: Pi model configuration, verified rather than rewritten.]
+- `scripts/check-harbor-arm.py` had no automated tests. It missed `tool_policy_block` and similar stop events, and skipped the recovery zero-cost check without launch provenance. [Current: 11 fixture tests; both gaps fixed.]

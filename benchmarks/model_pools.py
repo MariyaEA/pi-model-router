@@ -13,6 +13,17 @@ def resolve_pool(name=None):
     return name, pools[name]
 
 
+def recovery_models_json(pool):
+    """Pi models.json overrides that apply each model's required OpenRouter routing (mirrors src/models.ts)."""
+    providers = {}
+    for model in pool.values():
+        routing = model.get("openRouterRouting")
+        if routing is not None:
+            providers.setdefault(model["provider"], {"modelOverrides": {}})["modelOverrides"][model["id"]] = {
+                "compat": {"openRouterRouting": routing}}
+    return {"providers": providers}
+
+
 def model_id(model):
     return f"{model['provider']}/{model['id']}"
 

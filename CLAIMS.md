@@ -1,13 +1,48 @@
 # Evidence-calibrated claims
 
-| Claim | Evidence and provenance | Limit |
-|---|---|---|
-| The router can switch between the pinned models and continue with linked tool history. | Both directions in [Pi lifecycle tests](tests/integration/pi-runtime.test.ts) use intercepted transport. The [historical tuning switch](evidence/harbor-smoke/successful-switch.jsonl) is a separate pre-freeze observation. | Controlled transport verifies Pi lifecycle and payload structure. Provider reliability and model interpretation remain unverified. |
-| A warm prefix can make staying cheaper. | [Synthetic economics tests](tests/unit/forecast.test.ts) demonstrate warm stay and cold switch. The [controlled Pi fixture](tests/integration/pi-runtime.test.ts) exercises opt-in TTL and a reported cache hit. | TTL remains unmeasured. An operator setting is an assumption and forecast comparisons are counterfactual. |
-| Router policy can block, pin or switch before admission, and context survives the tested lifecycle transitions. | [Pi lifecycle tests](tests/integration/pi-runtime.test.ts) and [policy tests](tests/unit/policy.test.ts) cover the pinned runtime. | Cancellation is cooperative and path protection depends on observed paths. Auxiliary work and global billing remain outside some checks. |
-| Frozen A, B and Best each recorded five zero rewards. | [Raw trial artifacts](runs/) and [traces](traces/) recomputed by [audit-results.py](scripts/audit-results.py). B has one timeout and partial receipt coverage. | No arm has a defined cost per pass. There is no demonstrated quality-preserving saving or held-out switching success. |
-| The zero-TTL forecast assumption contributed to drift on historical tuning call 5. | [Reconciliation](scripts/switch-evidence.py) fixes observed token quantities and registry rates. [Prediction review](PREDICTION_REVIEW.md) records the original window. | P3=1 under the cache-lifetime interpretation. Call 5 stayed on Groq, the observed tariffs reconcile, and volume explains about 81% of the error. Under the narrower interpretation P3 remains unresolved. No invoice discrepancy or realized savings was established. |
+**Confidence scale:**
 
-The independent scan found no protected exposure in 92 preserved traces. Positive Gemini and Groq cache reads weigh against systematic decoding zeroes. Incomplete tuning-corpus and raw-to-normalized coverage leave P1 and P2 unresolved. The resolved-subset Brier is 0.2025 on 1/3 predictions. The full-set score remains undefined. [Prediction review](PREDICTION_REVIEW.md)
+- **High:** recomputed directly from committed raw evidence, or asserted by a committed test that passes today.
+- **Medium:** supported by committed evidence, but by one observation or by a reading that a reasonable reviewer could dispute.
+- **Low:** plausible from the evidence but not established.
 
-Pi usage costs are registry-derived where provider totals are absent. Pinned-A same-transcript repricing is a counterfactual. The supplementary [recovery smoke](RECOVERY.md) used different, zero-priced registry entries and supplies no official price-ratio or held-out evidence.
+Nothing here claims more than the five frozen held-out runs show about routing quality or savings.
+
+## Frozen held-out evaluation (`000e4fe`, policy 1.0.0)
+
+| # | Claim | Confidence | Evidence | Limit |
+|---|---|---|---|---|
+| C1 | A, B and Best each scored 0/5 on the five held-out tasks. All five Best/A pairs tie at 0. | High | [runs/](runs/) `*/verifier/reward.txt`; `python3 -B scripts/audit-results.py --verify --summary`; [RESULTS.md](RESULTS.md) | No arm passed, so cost per pass is undefined. No claim about quality preservation is possible. |
+| C2 | Reported Pi usage cost was A $0.1861851, B $0.00866458 (partial) and Best $0. | High | [RESULTS.md](RESULTS.md) primary table, recomputed from [traces/](traces/) | Registry-priced, not invoiced. B is missing its pyinfra receipt. Best's $0 means no usage was recorded (its first calls failed), not savings. |
+| C3 | Best made five stay decisions and no switches. Each first call failed at the provider. | High | [traces/decisions/](traces/decisions/), [traces/Best/](traces/Best/) | No held-out switch exists, so held-out switch economics can't be checked against reported usage. |
+| C4 | The frozen plugin did not rewrite the request: all 102 context records in A, B and Best show `mutation: "none"`. | High | [traces/](traces/) `context` records | This covers what the router logged, not what the provider received. |
+
+## Current implementation, policy 2.4.0 (tests and offline replay only, no held-out run)
+
+| # | Claim | Confidence | Evidence | Limit |
+|---|---|---|---|---|
+| C5 | A same-session switch in either direction keeps the logical context. The next request uses the new model and effort, with correctly paired tool calls and results. | High (controlled) | `tests/integration/pi-runtime.test.ts` "preserves logical context and executes a tool after a live %s" | Uses a real Pi 1.8.0 session with stubbed transport. Real provider behaviour is not shown. |
+| C6 | Policy floors apply after either engine, and the engine can't override them. | High (controlled) | `tests/unit/policy.test.ts`; `pi-runtime.test.ts` "enforces the same protected floor with the %s engine" | The floor was never exercised in any live run. |
+| C7 | A warm prefix can make staying cheaper than switching. | High for the arithmetic; Low for real use | `tests/unit/forecast.test.ts` | Provider TTLs are unmeasured, so live forecasts are always cold. |
+| C8 | Compaction resets cache assumptions while keeping spend and protected paths. | High (controlled) | `pi-runtime.test.ts` "performs Pi compaction and keeps cold context…" | Pi's summary request bypasses router pacing and the deadline. |
+| C8a | In recovery mode, the current code doesn't edit the request. Pi sends the no-fallback, zero-price OpenRouter routing from its model configuration, and the router blocks a request instead of repairing it when that routing is missing or altered. | High (controlled) | `pi-runtime.test.ts` "sends OpenRouter zero-price routing from Pi model configuration without rewriting the request", "fails closed instead of repairing %s OpenRouter routing configuration"; `tests/unit/models.test.ts` | Not run live. The earlier recovery runs, at `dc37616`, did rewrite the request (`recovery_price_guard`). |
+| C8b | Under policy 2.4.0, both engines would still have made the same five frozen Best decisions: stay on Gemini, no rule fired, the same stay estimates. | High (replay) | [evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl](evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl); `npx vitest run tests/replay` | An offline counterfactual that assumes the providers were ready. It is not a benchmark result. |
+
+## Historical tuning evidence
+
+| # | Claim | Confidence | Evidence | Limit |
+|---|---|---|---|---|
+| C9 | On tuning call 5, the zero-TTL assumption contributed $0.00008192 of a −$0.00043082 forecast error. Volume contributed −$0.0003489. | High (arithmetic) | `python3 -B scripts/switch-evidence.py`; [evidence/harbor-smoke/successful-switch.jsonl](evidence/harbor-smoke/successful-switch.jsonl) | One call, which stayed rather than switched. No invoice was checked. |
+| C10 | Predictions: under the committed definition, P1=0, P2=0 and P3=1, for a Brier score of 0.1104667. | Medium | [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md); `python3 -B scripts/score-predictions.py` | A 0 means no event was documented, not proof it didn't happen. Under the evidence-coverage reading P1 and P2 are unresolved: a resolved-subset Brier of 0.2025, with the full-set score undefined. Under a narrow P3 the score is 0.1438. |
+
+## Recovery runs (supplementary, not official results)
+
+| # | Claim | Confidence | Evidence | Limit |
+|---|---|---|---|---|
+| R1 | The current router, adapter and extracted Pi runtime completed the repository smoke task in all three arms on the recovery pool: rewards 1/1/1 in 37.26 s, 23.06 s and 45.85 s. | High for this one task | [evidence/recovery-lightning-smoke/](evidence/recovery-lightning-smoke/), [RECOVERY.md](RECOVERY.md) | One task outside the held-out set. It says nothing about held-out performance or about the original pool. |
+| R2 | With equal zero tariffs, Best kept the current model when the engine proposed a downgrade that saved nothing (calls 4–6). | High | [Best trace](evidence/recovery-lightning-smoke/Best/router-trace.jsonl) | No cross-provider switch occurred. Zero prices can't show savings or a 3× price ratio. |
+| R3 | Recovery runs recorded zero reported cost. | Medium | OpenRouter usage reports `totalFromProvider: true` at $0; NVIDIA cost is registry-derived $0; Harbor `cost_usd` is null | Not an invoice. Billing eligibility is unverified. |
+| R4 | The recovery diagnostic is incomplete: arm A scored 0/5, and B and Best never ran. | High | [evidence/recovery-lightning-diagnostic/A/](evidence/recovery-lightning-diagnostic/A/): 47 request events, 27 successful responses, 20 OpenRouter 429 `free-models-per-day` rejections | Four trials failed on their first call. Copier failed after 27 successful calls. The 0/5 can't be split between quota and model capability, and B and Best have no score. |
+| R5 | The original pool could not be re-run on 2026-12-12: the current-code smoke got a Gemini free-tier 429 on its first call. | High | [evidence/original-pool-smoke-20261212-02/](evidence/original-pool-smoke-20261212-02/SOURCE.md) | Says nothing about the router's behaviour on that pool. |
+
+Recovery runs happened this week. They were examined for the P1–P3 mechanisms, found none, and changed no prediction label.

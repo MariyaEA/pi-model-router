@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { getModel } from "@earendil-works/pi-ai/compat";
 import { installRouter } from "../../extensions/router.ts";
-import { FRONTIER_MODEL, modelKey, selectModelPool } from "../../src/models.ts";
+import { FRONTIER_MODEL, modelKey, recoveryModelsJson, selectModelPool } from "../../src/models.ts";
 import { POLICY } from "../../src/policy/config.ts";
 
 const frontier = getModel("google", "gemini-3.5-flash");
@@ -69,6 +69,8 @@ interface FixtureOptions {
   systemPrompt?: string;
   omitChildRouter?: boolean;
   persisted?: boolean;
+  /** Recovery only: write the Pi models.json routing override (default true). */
+  recoveryRoutingConfig?: boolean | object;
 }
 
 async function fixture(transport: Transport, options: FixtureOptions = {}) {
@@ -86,6 +88,9 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
   if (options.pool === "recovery") {
     vi.stubEnv("OPENROUTER_API_KEY", "local-test-key");
     vi.stubEnv("NVIDIA_API_KEY", "local-test-key");
+    // Pi applies the zero-price OpenRouter routing from its own model configuration.
+    if (options.recoveryRoutingConfig !== false) writeFileSync(join(cwd, "models.json"), JSON.stringify(
+      typeof options.recoveryRoutingConfig === "object" ? options.recoveryRoutingConfig : recoveryModelsJson(selectModelPool("recovery"))));
   }
   vi.stubEnv("ROUTER_ENGINE", options.engine ?? "rules");
   vi.stubEnv("ROUTER_MODE", options.mode ?? "routed");
@@ -132,9 +137,11 @@ async function fixture(transport: Transport, options: FixtureOptions = {}) {
         systemPrompt: options.systemPrompt,
       },
     });
+    // Resolve through Pi's registry so models.json overrides apply, as the CLI does for --model.
+    const registered = services.modelRuntime.getModel(model.provider, model.id) ?? model;
     const result = await createAgentSessionFromServices({
       services, sessionManager: target.sessionManager, sessionStartEvent: target.sessionStartEvent,
-      model, thinkingLevel: "medium", tools: ["write"],
+      model: registered, thinkingLevel: "medium", tools: ["write"],
     });
     return { ...result, services, diagnostics: services.diagnostics };
   }, {
@@ -1242,6 +1249,47 @@ describe("recovery pool with intercepted Pi transport", () => {
     await s.session.prompt("Eligible again");
     expect(s.dispatches).toHaveLength(2);
   });
+  it("sends OpenRouter zero-price routing from Pi model configuration without rewriting the request", async () => {
+    const s = await fixture(() => groq(), { pool: "recovery", model: recoveryFrontier });
+    await s.session.prompt("Configured routing");
+    expect(s.dispatches).toHaveLength(1);
+    expect((s.payloads[0] as { provider: unknown }).provider).toEqual(
+      recoveryModelsJson(selectModelPool("recovery")).providers.openrouter?.modelOverrides[recoveryFrontier.id]?.compat.openRouterRouting);
+    const requests = s.records().filter(row => row.type === "provider_request" || row.type === "context");
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every(row => row.mutation === "none")).toBe(true);
+  });
+
+  it.each([
+    ["missing", false],
+    ["fallback-permitting", { providers: { openrouter: { modelOverrides: { [recoveryFrontier.id]: { compat: { openRouterRouting: {
+      allow_fallbacks: true, max_price: { prompt: 0, completion: 0, image: 0, audio: 0, request: 0 } } } } } } } }],
+    ["nonzero-price", { providers: { openrouter: { modelOverrides: { [recoveryFrontier.id]: { compat: { openRouterRouting: {
+      allow_fallbacks: false, max_price: { prompt: 0, completion: 0.5, image: 0, audio: 0, request: 0 } } } } } } } }],
+  ] as const)("fails closed instead of repairing %s OpenRouter routing configuration", async (_kind, config) => {
+    for (const mode of ["routed", "pinned"] as const) {
+      const s = await fixture(() => { throw new Error("Unexpected recovery dispatch"); }, {
+        pool: "recovery", model: recoveryFrontier, mode, recoveryRoutingConfig: config,
+      });
+      await s.session.prompt("Unsafe routing configuration");
+      expect(s.dispatches).toEqual([]);
+      expect(s.records()).toContainEqual(expect.objectContaining({ code: "recovery_registry_mismatch" }));
+    }
+  });
+
+  it("blocks a recovery payload whose provider routing changed after configuration", async () => {
+    const s = await fixture(() => { throw new Error("Unexpected recovery dispatch"); }, {
+      pool: "recovery", model: recoveryFrontier, mode: "pinned",
+      observe: pi => { pi.on("before_provider_request", event => {
+        const payload = event.payload as { provider: { max_price: object } };
+        return { ...payload, provider: { ...payload.provider, allow_fallbacks: true } };
+      }); },
+    });
+    await s.session.prompt("Reject altered routing");
+    expect(s.dispatches).toEqual([]);
+    expect(s.records()).toContainEqual(expect.objectContaining({ code: "recovery_request_mismatch" }));
+  });
+
   it("blocks a recovery payload with an injected alternate model before transport", async () => {
     const s = await fixture(() => { throw new Error("Unexpected recovery dispatch"); }, {
       pool: "recovery", model: recoveryFrontier, mode: "pinned",

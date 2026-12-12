@@ -1,4 +1,4 @@
-"""Compute Brier coverage and possible full-set bounds without imputing outcomes."""
+"""Score the original predictions under each recorded interpretation without imputing outcomes."""
 import argparse
 import hashlib
 import itertools
@@ -34,6 +34,16 @@ def score(predictions):
     }
 
 
+def rows(adjudication, interpretation, p3_unresolved=False):
+    out = []
+    for row in adjudication["predictions"]:
+        outcome = row["outcomes"][interpretation]["value"]
+        if p3_unresolved and row["id"] == 3:
+            outcome = None
+        out.append({"id": row["id"], "probability": row["probability"], "outcome": outcome})
+    return out
+
+
 if __name__ == "__main__":
     adjudication = json.loads((ROOT / "prediction-adjudication.json").read_text())
     source = (ROOT / "PREDICTIONS.md").read_bytes()
@@ -42,7 +52,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--p3-unresolved", action="store_true", help="show sensitivity to a narrower P3 mechanism")
     args = parser.parse_args()
-    predictions = adjudication["predictions"]
-    if args.p3_unresolved:
-        predictions = [{**row, "outcome": None} if row["id"] == 3 else row for row in predictions]
-    print(json.dumps(score(predictions), indent=2))
+    print(json.dumps({
+        name: {"primary": meta["primary"], **score(rows(adjudication, name, args.p3_unresolved))}
+        for name, meta in adjudication["interpretations"].items()
+    }, indent=2))

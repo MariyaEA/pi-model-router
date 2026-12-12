@@ -80,27 +80,82 @@ class AuditTests(unittest.TestCase):
 
 
 class PredictionTests(unittest.TestCase):
-    def test_historical_score_excludes_unresolved_outcomes(self):
+    def test_official_results_exclude_recovery_evidence(self):
+        root = Path(__file__).resolve().parents[1]
+        data = audit["report"](root / "runs", root / "traces")
+        self.assertEqual(data["provenance"], {"kind": "frozen", "evaluated_commit": audit["FROZEN_COMMIT"]})
+        models = {model for arm in data["arms"].values() for row in arm["tasks"] for model in row["model_usage_events"]}
+        self.assertEqual(models, {"google/gemini-3.5-flash", "groq/openai/gpt-oss-20b"})
+        for arm in data["arms"].values():
+            for row in arm["tasks"]:
+                for receipt in row["receipts"]:
+                    self.assertIn(receipt.get("modelPool", "original"), ("original",))
+        table_rows = [line for line in (root / "RESULTS.md").read_text().splitlines() if line.startswith("|")]
+        self.assertFalse([line for line in table_rows if "openrouter" in line.lower() or "nvidia" in line.lower()])
+
+    def test_historical_score_reports_both_interpretations(self):
         root = Path(__file__).resolve().parents[1]
         scoring = runpy.run_path(str(root / "scripts/score-predictions.py"))
-        records = json.loads((root / "prediction-adjudication.json").read_text())["predictions"]
-        result = scoring["score"](records)
-        self.assertEqual((result["resolved"], result["total"]), (1, 3))
-        self.assertIsNone(result["definitive_full_set_brier"])
-        self.assertAlmostEqual(result["resolved_subset_brier"], .2025)
-        self.assertAlmostEqual(result["full_set_bounds"][0], .11046666666666667)
-        self.assertAlmostEqual(result["full_set_bounds"][1], .49046666666666667)
-        sensitivity = scoring["score"]([
-            {**row, "outcome": None} if row["id"] == 3 else row for row in records
+        adjudication = json.loads((root / "prediction-adjudication.json").read_text())
+        self.assertEqual([row["probability"] for row in adjudication["predictions"]], [.08, .35, .55])
+        operational = scoring["score"](scoring["rows"](adjudication, "operational_definition"))
+        self.assertEqual((operational["resolved"], operational["total"]), (3, 3))
+        self.assertAlmostEqual(operational["definitive_full_set_brier"], .11046666666666667)
+        operational_p3_zero = scoring["score"]([
+            {**row, "outcome": 0} for row in scoring["rows"](adjudication, "operational_definition")
         ])
+        self.assertAlmostEqual(operational_p3_zero["definitive_full_set_brier"], .1438)
+        coverage = scoring["score"](scoring["rows"](adjudication, "evidence_coverage"))
+        self.assertEqual((coverage["resolved"], coverage["total"]), (1, 3))
+        self.assertIsNone(coverage["definitive_full_set_brier"])
+        self.assertAlmostEqual(coverage["resolved_subset_brier"], .2025)
+        self.assertAlmostEqual(coverage["full_set_bounds"][0], .11046666666666667)
+        self.assertAlmostEqual(coverage["full_set_bounds"][1], .49046666666666667)
+        sensitivity = scoring["score"](scoring["rows"](adjudication, "evidence_coverage", p3_unresolved=True))
         self.assertEqual(sensitivity["resolved"], 0)
         self.assertIsNone(sensitivity["resolved_subset_brier"])
-        self.assertAlmostEqual(sensitivity["full_set_bounds"][0], .11046666666666667)
         self.assertAlmostEqual(sensitivity["full_set_bounds"][1], .5238)
 
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_adapter_writes_pi_model_configuration_for_recovery_routing_only(self):
+        import types
+        stub = types.ModuleType("harbor.agents.installed.pi")
+        stub.Pi = object
+        saved = {name: sys.modules.get(name) for name in
+                 ("harbor", "harbor.agents", "harbor.agents.installed", "harbor.agents.installed.pi")}
+        for name in saved:
+            sys.modules[name] = stub if name.endswith(".pi") else types.ModuleType(name)
+        try:
+            adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "benchmarks/harbor_adapter.py"))
+        finally:
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+        from benchmarks.model_pools import recovery_models_json
+        routing = {"allow_fallbacks": False, "max_price": {"prompt": 0, "completion": 0, "image": 0, "audio": 0, "request": 0}}
+        self.assertEqual(recovery_models_json(resolve_pool("recovery")[1]), {"providers": {"openrouter": {"modelOverrides": {
+            "nvidia/nemotron-3-ultra-550b-a55b:free": {"compat": {"openRouterRouting": routing}}}}}})
+        self.assertEqual(recovery_models_json(resolve_pool("original")[1]), {"providers": {}})
+        previous = os.environ.get("ROUTER_MODEL_POOL")
+        try:
+            os.environ["ROUTER_MODEL_POOL"] = "original"
+            self.assertIsNone(adapter["pi_model_configuration_command"]())
+            os.environ["ROUTER_MODEL_POOL"] = "recovery"
+            command = adapter["pi_model_configuration_command"]()
+            with tempfile.TemporaryDirectory() as home:
+                subprocess.run(["bash", "-c", command], check=True, env={"HOME": home, "PATH": os.environ["PATH"]})
+                written = json.loads((Path(home) / ".pi/agent/models.json").read_text())
+            self.assertEqual(written, recovery_models_json(resolve_pool("recovery")[1]))
+        finally:
+            if previous is None:
+                os.environ.pop("ROUTER_MODEL_POOL", None)
+            else:
+                os.environ["ROUTER_MODEL_POOL"] = previous
+
     def test_recovery_environment_forwards_selected_configuration_without_other_credentials(self):
         self.assertEqual(resolve_pool("recovery")[1]["economy"]["credential"], "NVIDIA_API_KEY")
         with self.assertRaisesRegex(ValueError, "Unknown ROUTER_MODEL_POOL"):

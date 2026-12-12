@@ -1,9 +1,40 @@
-# Decision memo
+# Memo: model routing for Pi
 
-**Recommendation: retain the router as an experimental harness and defer adoption as a cost-saving system.**
+**To:** VP of Engineering, Copperline
+**Re:** whether to adopt the Pi routing plugin
 
-The frozen evaluation recorded zero passes in each arm. A reported $0.18618510, B recorded a partial subtotal of $0.00866458, and Best recorded $0 after five first-call provider failures. Cost per pass is undefined. All five Best/A reward pairs tied at zero, which leaves quality preservation unproven.
+**Recommendation: keep the router as an experimental harness. Do not adopt it as a cost-saving system yet.** The held-out results show neither savings nor preserved quality.
 
-Controlled Pi tests exercise routing controls, both switch directions, and context lifecycle behavior. The historical tuning trace demonstrates a successful switch and an observed cache effect. Neither source establishes held-out effectiveness or invoice savings. The current router exposes decisions, reported usage, and separate counterfactual estimates through `/route status`. `/route off` restores the engineer-selected model and effort, subject to Pi’s restoration checks.
+**What the held-out runs showed** (5 tasks per arm, frozen build `000e4fe`, [RESULTS.md](RESULTS.md)):
 
-Before an authorized rerun, verify credentials and quota on the existing model pool under the readiness procedure. Preserve the original evidence and compare outcomes under a frozen, disclosed protocol. See [RESULTS.md](RESULTS.md), [POLICY.md](POLICY.md), and [READINESS.md](READINESS.md).
+| | Always Gemini (A) | Always Groq (B) | Routed (Best) |
+|---|---:|---:|---:|
+| Tasks passed | 0/5 | 0/5 | 0/5 |
+| Reported cost | $0.1861851 | $0.00866458 (one receipt missing) | $0 |
+| Model switches | 0 | not known for one task | 0 |
+
+- **Savings:** routing saved nothing measurable. Best's $0 means its first calls failed at the provider before any usage was recorded. It is not a saving.
+- **Cost:** the time spent building and running the router. Best was never worse than A on any task, because all five pairs tied at zero, so the runs give no evidence either way on quality.
+- **Spend per solved task:** cost per pass is undefined because nothing passed.
+
+**What an engineer sees:**
+
+- `/route` shows the current model, effort, the last decision with its reason and estimated cost, the remaining budget and a receipt.
+- The receipt separates reported cost from the counterfactual "pinned to A" estimate.
+- Every decision is written to a JSONL trace.
+- Payments and auth work always stays on the stronger model.
+
+**How to turn it off:**
+
+- `/route off` restores the engineer's own model and effort, and stops routing.
+- The allowed-model list and the payments/auth protection still apply after that.
+- `/route on` resumes routing.
+
+**Since the evaluation:**
+
+- The router gained deadlines, cache-aware cost estimates and session accounting. These are tested, but not on held-out tasks.
+- A zero-cost replacement model pool completed one smoke task in all three modes.
+- Its held-out diagnostic stopped at 0/5 after a provider quota limit.
+- These are diagnostics, not results ([RECOVERY.md](RECOVERY.md)).
+
+**Before reconsidering:** run an authorized held-out evaluation on a funded model pool with at least a 3× price spread, and compare cost per solved task against the always-Gemini arm.

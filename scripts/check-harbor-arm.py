@@ -3,6 +3,12 @@ import json
 from pathlib import Path
 import sys
 
+# Any of these router trace events stops the sequence before the next arm.
+STOP_EVENTS = frozenset({
+    "provider_failure", "turn_timeout", "invalid_usage", "historical_usage_invalid",
+    "budget_or_policy_block", "tool_policy_block", "subtask_initialization_failed",
+})
+
 
 def main(directory, expected):
     root = Path(directory)
@@ -26,13 +32,14 @@ def main(directory, expected):
         if not reward.is_file() or not trace.is_file() or result.get("reward_valid") is False:
             raise ValueError(f"STOP: incomplete reward or trace: {trial.name}")
         events = [json.loads(line) for line in trace.read_text().splitlines()]
-        if any(event["type"] in ("provider_failure", "turn_timeout", "invalid_usage",
-                                 "budget_or_policy_block") for event in events):
+        if any(event["type"] in STOP_EVENTS for event in events):
             raise ValueError(f"STOP: inspect provider/policy failure in {trace}")
         receipts = [event for event in events if event["type"] == "receipt"]
         if not receipts:
             raise ValueError(f"STOP: missing receipt in {trace}")
-        if launch.get("model_pool") == "recovery" and any(
+        recovery = launch.get("model_pool") == "recovery" or any(
+            receipt.get("modelPool") == "recovery" for receipt in receipts)
+        if recovery and any(
             receipt.get("modelPool") != "recovery" or receipt.get("reportedCostUsd") != 0 for receipt in receipts
         ):
             raise ValueError(f"STOP: recovery pool or zero cost not confirmed in {trace}")

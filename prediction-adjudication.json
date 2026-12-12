@@ -15,9 +15,19 @@
         "traces/Best/",
         "RESULTS.md"
       ],
-      "outcome": null,
       "reason": "The scan found no engine-caused floor violation and no opportunity to observe one in the scanned traces.",
-      "remaining_uncertainty": "Completeness of the historical tuning corpus remains unverified."
+      "remaining_uncertainty": "Completeness of the historical tuning corpus remains unverified.",
+      "outcomes": {
+        "operational_definition": {
+          "value": 0,
+          "failures_entry": null,
+          "basis": "No FAILURES.md entry with this mechanism. The protected floor was never exercised: 0 protected-path observations and 0 P02 decisions across the frozen, tuning and recovery traces."
+        },
+        "evidence_coverage": {
+          "value": null,
+          "basis": "The scan found no engine-caused floor violation and no opportunity to observe one in the scanned traces."
+        }
+      }
     },
     {
       "id": 2,
@@ -32,9 +42,19 @@
         "RESULTS.md",
         "traces/B/pyinfra-dev__pyinfra-1679_interface.jsonl:5"
       ],
-      "outcome": null,
       "reason": "Positive normalized reads in both adapters and pyinfra uncached input cost of $0.00014059 (827 × $0.17 per million) weigh against systematic zeroing and a duplicate cache charge in that call. They cannot exclude a wrong-field decode in other calls or response formats in the original window.",
-      "remaining_uncertainty": "Complete matched raw provider payloads and normalized Pi usage are unavailable across the original window."
+      "remaining_uncertainty": "Complete matched raw provider payloads and normalized Pi usage are unavailable across the original window.",
+      "outcomes": {
+        "operational_definition": {
+          "value": 0,
+          "failures_entry": null,
+          "basis": "No FAILURES.md entry with this mechanism. Positive normalized cache reads were recorded for Gemini, Groq and OpenRouter. No trace shows cached tokens decoded as 0 where the provider reported them. NVIDIA's 0 cache reads over 9 recovery calls are unclassified because raw usage was not preserved. No failure entry records them."
+        },
+        "evidence_coverage": {
+          "value": null,
+          "basis": "Positive normalized reads in both adapters and pyinfra uncached input cost of $0.00014059 (827 × $0.17 per million) weigh against systematic zeroing and a duplicate cache charge in that call. They cannot exclude a wrong-field decode in other calls or response formats in the original window."
+        }
+      }
     },
     {
       "id": 3,
@@ -48,9 +68,19 @@
         "scripts/switch-evidence.py",
         "FAILURES.md"
       ],
-      "outcome": 1,
       "reason": "At fixed observed quantities and rates, cold classification adds $0.00008192. This supports occurrence under an interpretation that includes a wrong effective cache-lifetime assumption in the switch-cost estimator. The forecast was conservative, the recorded monetary rates reconciled, and the call did not switch.",
-      "remaining_uncertainty": "Under a narrower interpretation requiring a stale per-model tariff or an actual switch on the affected call, the preserved evidence is insufficient. Provider TTL, invoices and realized routing savings remain unverified."
+      "remaining_uncertainty": "Under a narrower interpretation requiring a stale per-model tariff or an actual switch on the affected call, the preserved evidence is insufficient. Provider TTL, invoices and realized routing savings remain unverified.",
+      "outcomes": {
+        "operational_definition": {
+          "value": 1,
+          "failures_entry": "F02",
+          "basis": "FAILURES.md F02 matches. On tuning call 5 the deliberate zero-TTL cache-lifetime assumption priced 1,024 observed cache-read tokens as cold, which contributed $0.00008192 of the forecast drift (evidence/harbor-smoke/successful-switch.jsonl:17-26, scripts/switch-evidence.py)."
+        },
+        "evidence_coverage": {
+          "value": 1,
+          "basis": "At fixed observed quantities and rates, cold classification adds $0.00008192. This supports occurrence under an interpretation that includes a wrong effective cache-lifetime assumption in the switch-cost estimator. The forecast was conservative, the recorded monetary rates reconciled, and the call did not switch."
+        }
+      }
     }
   ],
   "revision": {
@@ -60,6 +90,33 @@
       "3": 0
     },
     "prior_conditional_full_set_brier": 0.1438,
-    "basis": "Re-review of the same preserved evidence from the original prediction window. No post-window observations were used to determine outcomes."
+    "basis": "Re-review of the same preserved evidence. The in-window recovery traces were examined and do not change any label.",
+    "history": [
+      "First review: P1=0, P2=0, P3=0, full-set Brier 0.1438.",
+      "Second review: P1 and P2 unresolved, P3=1 (evidence-coverage reading). Resolved-subset Brier 0.2025.",
+      "Current review: both readings are reported. The operational-definition reading is primary (P1=0, P2=0, P3=1, full-set Brier 0.1104667). The 'after the window' statement was withdrawn."
+    ]
+  },
+  "window_examination": {
+    "original_wording": "during this week's tuning and held-out runs",
+    "finding": "The recovery smokes and the recovery diagnostic ran on 2026-12-12, inside this week. An earlier statement that they were 'after the window' was wrong and has been withdrawn. They were examined: across 14 preserved recovery and supplementary router traces there are 0 protected-path observations and 0 P02 decisions, OpenRouter recorded 837,344 cache-read tokens over 57 successful calls, and every recovery forecast and registry price was $0, so no forecast drift is possible. NVIDIA recorded 0 cache-read tokens over 9 successful calls. Without preserved raw NVIDIA usage, that zero cannot be classified as either a decoding error or a correct report. None of these observations adds a FAILURES.md entry matching P1, P2 or P3, and none changes any label.",
+    "traces_examined": [
+      "evidence/recovery-smoke/",
+      "evidence/recovery-lightning-smoke/",
+      "evidence/recovery-lightning-diagnostic/",
+      "evidence/recovery-glm-smoke-20261212-03/",
+      "evidence/original-pool-smoke-20261212-02/"
+    ]
+  },
+  "interpretations": {
+    "operational_definition": {
+      "primary": true,
+      "basis": "PREDICTIONS.md:3-4 defines 'causes it' as 'a FAILURES.md entry with the same mechanism, seen in my traces'. The final rubric scores 'PREDICTIONS.md against FAILURES.md' and asks 'which predicted failures happened, and why the others did not'. Under this committed definition an outcome is 1 when a matching trace-supported FAILURES.md entry exists, and 0 otherwise.",
+      "caveat": "An outcome of 0 records that no matching event was documented in the preserved traces. It does not prove the mechanism never occurred."
+    },
+    "evidence_coverage": {
+      "primary": false,
+      "basis": "Alternative stricter reading: an outcome is 0 only when the evidence covers enough of the window to rule the mechanism out. Under this reading P1 and P2 remain unresolved."
+    }
   }
 }

@@ -1,0 +1,28 @@
+{
+  "git_head": "198d3eeeb7985501be8cb13627d9a6334092d485",
+  "source_sha256": {
+    "benchmarks/harbor_adapter.py": "c94d68fa4231c59773c373d792ccf27c384b116c88a333ab4df7e9bf3634679e",
+    "benchmarks/heldout.json": "aba63b9526704ffc61f407abbe54d32e4df8c51743dbcfd145ef56536cd54964",
+    "extensions/router.ts": "362d4c08292941d164420463083e1e16469a3542a15da6f33bd190070348f4a2",
+    "package-lock.json": "5a1cf92e0dcb49d0941376d98156ab4d4527245cdfc4419da8c7a0b20944213f",
+    "scripts/run-benchmarks.sh": "ebb7ff7eec744411670ee2a7ae74d92e38990cceba1ff4817ec9bb390a25f749",
+    "src/context/integrity.ts": "56b8c5c9cea98d0667a551336a86bbb872d51f59b1d240ed20083c2c77c2128b",
+    "src/context/runtime-state.ts": "776b146a722400c27030146f9256fdda4f29936548ad28f7516bfb1f82fe3e55",
+    "src/context/session-history.ts": "3f346f7085a2b0e09b73349e0df419e841987706598a3b6b68a22b82654d5413",
+    "src/economics/estimator.ts": "5faabe528c3de555cdfc660eef62072e2e59c63373900dc72535c870e634e3dc",
+    "src/economics/forecast.ts": "c93951bd1090a5a75e7747b164d9e970ca944597de20129995f5eaa6acb72125",
+    "src/economics/provider-pricing.ts": "1d2fedff35259598eeeb2a50b213dd1bdacaf7e8761e14609e94575f9c419376",
+    "src/engines/adaptive-engine.ts": "eafc0cc9b257bf929a0583a41346f0eb01595f1b6db42cbc9567758eef7e4588",
+    "src/engines/index.ts": "693583dd756f94cb4251c56d3597f6768ab2c067bab048cc577bc9d8cd93eb4c",
+    "src/engines/rules-engine.ts": "bc6643a5909ea585fbbac55eabdaf3a23380e136adbb59d26924879dd89443ea",
+    "src/models.ts": "aec9fcb844445f7a6decf06d48c400d5e122962452933c5eb3f85423b5372476",
+    "src/observability/trace.ts": "f511866ab6228d51fe7b8058b83433a3a5fdc9bd6efd222e39ff47cc0b1920b8",
+    "src/policy/config.ts": "876e3b40e345b5d8a0ddb6e0aebfe2d2dade9337c5f64a09ad4c4597e4bdcf02",
+    "src/policy/enforce.ts": "1abd761f0d6283a7a29c95fad06275734b5f398994ff89db29ff8586e23e7162",
+    "src/routing/coordinator.ts": "a7aa4f1906ade975647e1ee2f7c2a9d709ed4185dd88e54dfa39b1efb6441494",
+    "src/routing/turn-deadline.ts": "eb0d30f45575f4fc9251d8c92df27273edeebf587d8b886aa228aaa1e2ce1774",
+    "src/types.ts": "a34df0c4b16cea5518c2bbc0ecd36a90ba0527116fa9d85c61cc312052cd582b"
+  },
+  "pi": "1.8.0",
+  "harbor": "0.28.0"
+}

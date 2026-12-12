@@ -26,30 +26,72 @@ three scenarios are failures a routing plugin can cause:
 
 The routing plugin is implemented in `extensions/` and `src/`.
 
-## Final evaluation and reproducibility
+## Setup and submission facts
 
-Pinned agent: Pi 1.8.0 (`@earendil-works/pi-coding-agent`). Benchmark runner: Harbor 0.28.0. Install project dependencies with `npm ci`; run the test suite with `npm test`. The Pi runtime tests intercept Fetch and do not use provider accounts. The official runner requires Docker, Harbor, the architecture-specific Pi runtime archives in `.local-runtime/`, and authorized Gemini/Groq API keys supplied through the environment. Never commit credentials.
+| Item | Value |
+|---|---|
+| Pi | `@earendil-works/pi-coding-agent` **1.8.0**, pinned exactly in `package.json` and `package-lock.json` |
+| Harbor | **0.28.0** (`uv tool install harbor==0.28.0`) |
+| Harbor agent adapter | `benchmarks.harbor_adapter:RoutedPi`, a subclass of Harbor's installed Pi agent that extracts the pinned Pi runtime and loads `/router/extensions/router.ts` |
+| Decision engines | `rules` (default) and `adaptive`. Both are deterministic, non-LLM engines written for this project. **Jev was not used.** |
+| Policy | Version 2.4.0, in `src/policy/config.ts` and `src/model-pools.json` ([POLICY.md](POLICY.md)). The frozen results used 1.0.0. |
 
-The runner selects the five tasks listed in `HELDOUT.md` and runs A, B, and Best separately. The historical evaluation used commit `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`. The working version uses the operating modes described in POLICY.md.
+**Install pinned Pi and run the plugin (tested):**
 
-Load the interactive extension with `pi --extension "$PWD/extensions/router.ts"`. Use `/route` for status, `/route off` to restore the last manual model and effort, and `/route on` to resume routing. See `DESIGN.md`, `POLICY.md`, `KNOWN_GAPS.md`, `FAILURES.md`, `CLAIMS.md`, `PREDICTIONS.md` and `MEMO.md`.
+```bash
+npm ci && node_modules/.bin/pi --extension "$PWD/extensions/router.ts"
+```
 
-Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluation infrastructure and tasks. The project adds the routing extension, policy, engines, economics, state and observability logic.
+- `npm ci` installs Pi 1.8.0 exactly as the lockfile pins it.
+- `--extension` is how the plugin was loaded in every test and Harbor run.
+- Pi 1.8.0 also offers `pi install <path> -l`, which records a local package in `.pi/settings.json` and discovers `extensions/router.ts` by convention (`docs/packages.md` in the Pi package). That command was inspected but **not run** for this submission.
+
+**Run a configuration through Harbor:**
+
+```bash
+ROUTER_ALLOW_OFFICIAL=1 ROUTER_RUN_ID=heldout-YYYYMMDD-01 bash scripts/run-benchmarks.sh Best
+```
+
+- Valid configurations are `A`, `B`, `Best` and `all`.
+- The runner reads its task list from `benchmarks/heldout.json`, which must match [HELDOUT.md](HELDOUT.md). **It does not accept an arbitrary list of task IDs**: it runs that fixed held-out list, the repository smoke task (`smoke`), or the recovery `diagnostic`. To run other IDs, edit the manifest; the runner then refuses to run because the manifest no longer matches the audit's fixed task list.
+- Each run needs an explicit authorization flag and a new run ID ([READINESS.md](READINESS.md)).
+
+**Controls:**
+
+- `/route` (or `/route status`) shows the mode, model, effort, last decision, budget and receipt.
+- `/route off` restores the engineer's last model and effort and stops routing.
+- `/route on` resumes routing.
+- `/route-subtask` starts a fresh sub-task from a written spec.
+
+**Credits and code reuse:**
+
+- **What this project uses and did not write:** Pi provides the agent harness and extension API; Harbor provides evaluation infrastructure; SWE-rebench provides the tasks.
+- **Fork status:** no Pi, Harbor or third-party source is forked or vendored, and every file in `extensions/`, `src/`, `benchmarks/`, `scripts/` and `tests/` was written for this project. `benchmarks/harbor_adapter.py` subclasses Harbor's `harbor.agents.installed.pi.Pi`, and the tests drive Pi's public SDK.
+- **Development tooling:** the code was developed with AI coding assistants.
 
 ## Evaluation provenance
 
-- Evaluated implementation: 000e4fe5d8db9a78ec4ca31dc03d1608aba4758c
-- Original evidence checkpoint: e696aee
-- Supplementary recovery implementation: 9c8d5b7
+| What | Commit | Evidence | Status |
+|---|---|---|---|
+| Original evaluated implementation | `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c` (evidence checkpoint `e696aee`) | `runs/`, `traces/`, [RESULTS.md](RESULTS.md) | The only official held-out evaluation |
+| Current improved implementation | Policy 2.4.0, the submission commit | Controlled Pi tests in `tests/`, plus the offline replay in `evidence/replay/` | Not evaluated on held-out tasks; the replay is a counterfactual |
+| Historical recovery experiment | `9c8d5b7` | `evidence/recovery-smoke/` | Smoke only, GLM economy model |
+| Original-pool smoke after the freeze | `smoke-20261212-02`; source hashes match `198d3ee` | `evidence/original-pool-smoke-20261212-02/` | A only, reward 0 after a Gemini 429 |
+| Recovery GLM smoke | `smoke-20261212-03`; source hashes match `972da4f` | `evidence/recovery-glm-smoke-20261212-03/` | A reward 1; B reward 0 after a timeout; Best not run |
+| Latest successful recovery smoke | `smoke-20261212-04` at `dc37616` | `evidence/recovery-lightning-smoke/` | A, B, Best reward 1 on the smoke task; zero-priced pool |
+| Incomplete recovery diagnostic | `diagnostic-20261212-01` at `1b52dc6` | `evidence/recovery-lightning-diagnostic/A/` | Arm A only, 0/5, stopped by OpenRouter quota; B and Best not run |
 
-The historical runs used the frozen implementation above. The current working version includes runtime controls documented in POLICY.md.
-Recovery results are documented in RECOVERY.md.
+Recovery runs are diagnostics, not official results, and they do not show original-pool readiness. See [RECOVERY.md](RECOVERY.md).
 
 ### Final deliverables
 
 - DESIGN.md: architecture and routing economics
 - POLICY.md: independent routing constraints
-- RESULTS.md: official benchmark outcomes
+- RESULTS.md: official frozen benchmark outcomes (original pool only)
+- RECOVERY.md: recovery smoke and diagnostic runs (not official)
+- READINESS.md: preflight, run commands and stop conditions
+- PREDICTION_REVIEW.md and RUBRIC_AUDIT.md: prediction adjudication and the map from rubric to evidence
+- HELDOUT.md: the shared held-out task IDs, unchanged
 - runs/: structured evaluation evidence
 - traces/: original routing traces
 - FAILURES.md: observed failure mechanisms
@@ -72,8 +114,12 @@ Recovery results are documented in RECOVERY.md.
 ### Install and validate
 
     npm ci
-    npm test
     npm run typecheck
+    npm test                                   # includes the offline replay (tests/replay)
+    python3 -B -m unittest discover -s scripts -p 'test_*.py'
+    python3 -B scripts/audit-results.py --verify --summary
+    python3 -B scripts/score-predictions.py
+    bash scripts/check-design-pages.sh         # needs pandoc and Google Chrome
     uv tool install harbor==0.28.0
 
 ### Prepare Pi runtimes
@@ -106,13 +152,57 @@ mkdir -p .local-runtime
 
 ### Provider configuration and execution
 
-The official model pool is Google Gemini 3.5 Flash and Groq GPT-OSS 20B. Supply `GEMINI_API_KEY` and `GROQ_API_KEY` through the environment for an authorized live run. Offline checks and intercepted transport do not need real credentials.
+The official model pool is Google Gemini 3.5 Flash and Groq GPT-OSS 20B. Supply `GEMINI_API_KEY` and `GROQ_API_KEY` through the environment for an authorized live run. The recovery pool (`ROUTER_MODEL_POOL=recovery`) uses `OPENROUTER_API_KEY` and `NVIDIA_API_KEY` and is for diagnostics only. Offline checks and intercepted transport do not need real credentials.
 
 See [READINESS.md](READINESS.md) for offline preflight, controlled smoke, separately authorized live smoke and held-out commands, and stop conditions. The runner requires an explicit authorization flag and a new results folder. See [POLICY.md](POLICY.md) for operating modes and optional TTL assumptions. Use `/route status` for the current selection, recent decision, budget and receipt fields.
 
 ### Prediction assessment
 
-See [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md) for adjudication, partial Brier coverage and the unresolved outcomes. See [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) for the submission evidence map.
+See [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md) for the adjudication.
+
+- **Committed definition:** P1=0, P2=0 and P3=1, for a Brier score of 0.1104667.
+- **Evidence-coverage reading:** P1 and P2 are unresolved, and the resolved-subset Brier is 0.2025.
+
+See [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md) for the crosswalk to the rubric.
+
+## Ownership findings
+
+Each finding is something observed in this project's own runs or in the pinned source, together with what it means for the router and what was done about it.
+
+1. **Harbor's public network policy ignores the agent host allowlist.**
+   - **Evidence:** Harbor 0.28.0 logged "Run-specific allowlist host(s) … are ignored because the effective network policy is public" ([evidence/original-pool-smoke-20261212-02/A/harbor-network-policy-warning.txt](evidence/original-pool-smoke-20261212-02/A/harbor-network-policy-warning.txt)). The frozen `runs/*/*/result.json` files carry the same `extra_allowed_hosts`.
+   - **Implication:** containers were not network-restricted, so endpoint restriction rests only on router validation.
+   - **Response:** the router checks the endpoint and model on every recovery request (`recoveryRegistryIsSafe`, `recovery_request_mismatch`). Restricted egress is not claimed ([KNOWN_GAPS.md](KNOWN_GAPS.md)).
+2. **Pi's compaction and tree summaries bypass `before_provider_request`.**
+   - **Evidence:** Pi 1.8.0 `compaction.js` calls `completeSimple` without the payload hook. This is covered by "vetoes recovery compaction before its summary request" and the compaction tests in `tests/integration/pi-runtime.test.ts`.
+   - **Implication:** router pacing, the deadline and the recovery price guard can't reach summary requests.
+   - **Response:** in the original pool, summary cost is counted once from Pi's entries. In the recovery pool, summaries are vetoed (`vetoRecoverySummary`), so long recovery tasks fail at the context limit.
+3. **Pi's Google adapter hands an already-aborted signal to `fetch`.**
+   - **Evidence:** `pi-runtime.test.ts` "passes Google's pre-aborted Fetch call through Node without invoking its dispatcher".
+   - **Implication:** Groq stops before `fetch`, but Google reaches it. Node rejects the request before any dispatcher runs, so a blocked request is not sent.
+   - **Response:** the router counts the payload handoff as an attempt for pacing, and does not claim network-level dispatch confirmation.
+4. **OpenRouter's quota count differs from the router's.**
+   - **Evidence:** the preserved traces from 2026-12-12 show 57 successful OpenRouter responses before and around the first `free-models-per-day` 429, whose headers report a limit of 50 ([READINESS.md](READINESS.md#openrouter-quota)).
+   - **Implication:** the remaining allowance can't be predicted from router logs.
+   - **Response:** the arm checker stops on the first `provider_failure`, and the diagnostic was stopped before B and Best rather than scored.
+5. **A Gemini free-tier quota error can name a different model.**
+   - **Evidence:** in `smoke-20261212-02`, the request named `gemini-3.5-flash`, but the 429's quota dimension named `gemini-3.6-flash` ([evidence/original-pool-smoke-20261212-02/](evidence/original-pool-smoke-20261212-02/SOURCE.md)).
+   - **Implication:** quota attribution can't rely on the model named in the request.
+   - **Response:** the router records the provider error verbatim, and the arm checker stops the sequence on it. Pi's own automatic retries still run (three per call in the diagnostic).
 
 ## Evidence navigation
-Evaluated implementation: `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`. Raw official traces remain in `traces/A`, `traces/B`, `traces/Best`; joined Best decision/outcome records are in `traces/decisions`. Recompute metrics with `python3 scripts/audit-results.py`. The recovery branch is supplementary and is not the evaluated implementation.
+
+- **Official frozen evaluation (`000e4fe`):**
+  - raw trial artifacts are in `runs/`;
+  - raw router traces are in `traces/A`, `traces/B` and `traces/Best`;
+  - joined Best decision and outcome records are in `traces/decisions/`;
+  - recompute with `python3 -B scripts/audit-results.py --verify --summary`.
+- **Tuning and smoke evidence before the freeze:** `evidence/smoke/`, `evidence/harbor-smoke/` (including the historical switch reconciled by `python3 -B scripts/switch-evidence.py`) and `evidence/preflight/`.
+- **Recovery evidence:**
+  - `evidence/recovery-smoke/` holds the historical recovery smoke;
+  - `evidence/recovery-lightning-smoke/` holds the latest smoke;
+  - `evidence/recovery-lightning-diagnostic/A/` holds the incomplete diagnostic;
+  - `evidence/recovery-glm-smoke-20261212-03/` holds the GLM smoke.
+- **Original-pool smoke after the freeze:** `evidence/original-pool-smoke-20261212-02/`.
+- **Predictions:** [PREDICTIONS.md](PREDICTIONS.md) holds the originals, unchanged. [prediction-adjudication.json](prediction-adjudication.json) records outcomes, and `python3 -B scripts/score-predictions.py` computes the scores.
+- **Run outputs:** new runs write to `artifacts/reruns/<id>` (original pool) or `artifacts/recovery-v2/<kind>/<id>` (recovery). `artifacts/` is gitignored, so evidence that should be preserved is copied into `evidence/`.
