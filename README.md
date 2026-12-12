@@ -24,17 +24,17 @@ three scenarios are failures a routing plugin can cause:
 3. **Savings that did not bill** (my plugin): a stale price sheet makes the switch-cost estimates
    drift from the bill.
 
-The plugin itself (policy file, engines, traces, `/route`) is added for the final submission.
+The routing plugin is implemented in `extensions/` and `src/`.
 
 ## Final evaluation and reproducibility
 
-Pinned agent: Pi 1.8.0 (`@earendil-works/pi-coding-agent`). Benchmark runner: Harbor 0.28.0. Install project dependencies with `npm ci`; run core tests with `npm test`. The official runner requires Docker, Harbor, the architecture-specific Pi runtime archives in `.local-runtime/`, and authorized Gemini/Groq API keys supplied through the environment. Never commit credentials.
+Pinned agent: Pi 1.8.0 (`@earendil-works/pi-coding-agent`). Benchmark runner: Harbor 0.28.0. Install project dependencies with `npm ci`; run all 60 tests with `npm test`. The official runner requires Docker, Harbor, the architecture-specific Pi runtime archives in `.local-runtime/`, and authorized Gemini/Groq API keys supplied through the environment. Never commit credentials.
 
-Run `CONCURRENCY=1 bash scripts/run-benchmarks.sh all` from the repository root after preparing the runtime archives and official images. The runner selects the five tasks listed in `HELDOUT.md`. A, B and Best are evaluated separately. `artifacts/evaluated-commit.txt` records the frozen implementation commit if the freeze procedure completed.
+Run `CONCURRENCY=1 bash scripts/run-benchmarks.sh all` from the repository root after preparing the runtime archives and official images. The runner selects the five tasks listed in `HELDOUT.md`. A, B and Best are evaluated separately. The evaluated implementation is commit `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`.
 
 Interactive extension: `pi --extension "$PWD/extensions/router.ts"`. `/route` displays routing information; `/route off` disables automatic routing. See `DESIGN.md`, `POLICY.md`, `KNOWN_GAPS.md`, `FAILURES.md`, `CLAIMS.md`, `PREDICTIONS.md` and `MEMO.md`.
 
-Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluation infrastructure and tasks. The project adds the routing extension, policy, engines, economics, state and observability logic. Review original setup instructions and credits above for completeness.
+Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluation infrastructure and tasks. The project adds the routing extension, policy, engines, economics, state and observability logic.
 
 ## Evaluation provenance
 
@@ -78,15 +78,17 @@ Recovery results are documented in RECOVERY.md.
 
 ### Prepare Pi runtimes
 
-    for arch in arm64 amd64; do
-        docker build --platform linux/$arch \
-          -t trp2-pi:1.8.0-$arch - <<'DOCKER'
-    FROM node:24-bookworm-slim
-    RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0
+```bash
+for arch in arm64 amd64; do
+  docker build --platform linux/$arch -t trp2-pi:1.8.0-$arch - <<'DOCKER'
+FROM node:24-bookworm-slim
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0
 DOCKER
-    done
+done
+```
 
-    mkdir -p .local-runtime
+```bash
+mkdir -p .local-runtime
 
     docker run --rm --platform linux/arm64 \
       trp2-pi:1.8.0-arm64 \
