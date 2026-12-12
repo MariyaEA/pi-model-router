@@ -34,7 +34,7 @@ The routing plugin is implemented in `extensions/` and `src/`.
 | Harbor | **0.28.0** (`uv tool install harbor==0.28.0`) |
 | Harbor agent adapter | `benchmarks.harbor_adapter:RoutedPi`, a subclass of Harbor's installed Pi agent that extracts the pinned Pi runtime and loads `/router/extensions/router.ts` |
 | Decision engines | `rules` (default) and `adaptive`. Both are deterministic, non-LLM engines written for this project. **Jev was not used.** |
-| Policy | Version 2.4.0, in `src/policy/config.ts` and `src/model-pools.json` ([POLICY.md](POLICY.md)). The frozen results used 1.0.0. |
+| Policy | Version 2.5.0, in `src/policy/config.ts` and `src/model-pools.json` ([POLICY.md](POLICY.md)). The frozen results used 1.0.0. |
 
 **Install pinned Pi and run the plugin (tested):**
 
@@ -58,7 +58,7 @@ ROUTER_ALLOW_OFFICIAL=1 ROUTER_RUN_ID=heldout-YYYYMMDD-01 bash scripts/run-bench
 
 **Controls:**
 
-- `/route` (or `/route status`) shows the mode, model, effort, last decision, budget and receipt.
+- `/route` (or `/route status`) explains up to the latest five decisions in plain words. For each it gives the model chosen and why, any policy rule applied, and the estimated stay and alternative costs, labelled as estimates. It also says whether policy permitted a switch and what the call's usage cost was. It then shows the receipt: model mix, reported cost, cache hit rate, budget and the pinned-A figure, labelled "ESTIMATE — counterfactual, not measured spend or verified savings". The same text is written to the `route_command` trace.
 - `/route off` restores the engineer's last model and effort and stops routing.
 - `/route on` resumes routing.
 - `/route-subtask` starts a fresh sub-task from a written spec.
@@ -74,7 +74,7 @@ ROUTER_ALLOW_OFFICIAL=1 ROUTER_RUN_ID=heldout-YYYYMMDD-01 bash scripts/run-bench
 | What | Commit | Evidence | Status |
 |---|---|---|---|
 | Original evaluated implementation | `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c` (evidence checkpoint `e696aee`) | `runs/`, `traces/`, [RESULTS.md](RESULTS.md) | The only official held-out evaluation |
-| Current improved implementation | Policy 2.4.0, the submission commit | Controlled Pi tests in `tests/`, plus the offline replay in `evidence/replay/` | Not evaluated on held-out tasks; the replay is a counterfactual |
+| Current improved implementation | Policy 2.5.0, the submission commit | Controlled Pi tests in `tests/`, controlled real-Pi evidence in `evidence/controlled/`, and the offline replay in `evidence/replay/` | Not evaluated on held-out tasks; the replay is a counterfactual |
 | Historical recovery experiment | `9c8d5b7` | `evidence/recovery-smoke/` | Smoke only, GLM economy model |
 | Original-pool smoke after the freeze | `smoke-20261212-02`; source hashes match `198d3ee` | `evidence/original-pool-smoke-20261212-02/` | A only, reward 0 after a Gemini 429 |
 | Recovery GLM smoke | `smoke-20261212-03`; source hashes match `972da4f` | `evidence/recovery-glm-smoke-20261212-03/` | A reward 1; B reward 0 after a timeout; Best not run |
@@ -118,6 +118,8 @@ Recovery runs are diagnostics, not official results, and they do not show origin
     npm test                                   # includes the offline replay (tests/replay)
     python3 -B -m unittest discover -s scripts -p 'test_*.py'
     python3 -B scripts/audit-results.py --verify --summary
+    python3 -B scripts/audit-results.py --check-results RESULTS.md   # RESULTS table == audit output
+    python3 -B scripts/switch-evidence.py      # historical calls 4/5 and break-evens
     python3 -B scripts/score-predictions.py
     bash scripts/check-design-pages.sh         # needs pandoc and Google Chrome
     uv tool install harbor==0.28.0

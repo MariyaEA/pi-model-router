@@ -19,8 +19,8 @@
 
 **What an engineer sees:**
 
-- `/route` shows the current model, effort, the last decision with its reason and estimated cost, the remaining budget and a receipt.
-- The receipt separates reported cost from the counterfactual "pinned to A" estimate.
+- `/route` explains the latest five decisions in plain words: which model, why, which policy rule applied, the estimated cost of staying and of the alternative, and the reported cost of the call.
+- The receipt shows reported cost separately from the pinned-to-A figure, which is labelled "ESTIMATE — counterfactual, not measured spend or verified savings".
 - Every decision is written to a JSONL trace.
 - Payments and auth work always stays on the stronger model.
 

@@ -28,6 +28,73 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(sum(len(row["decisions"]) for row in arms["Best"]["tasks"]), 5)
         self.assertTrue(all(not row["issues"] for arm in arms.values() for row in arm["tasks"]))
 
+    def test_every_required_brief_metric_is_computed_from_frozen_evidence(self):
+        root = audit["ROOT"]
+        arms = audit["report"](root / "runs", root / "traces")["arms"]
+        expected = {
+            # arm: (all-call median n, successful median n, successful median, wall mean, wall median, model changes, receipts missing)
+            "A": (3039, 27, 3527, 22, 98.3986, 33.6446, 0, 0),
+            "B": (842, 19, 911, 15, 807.586, 279.564, 0, 1),
+            "Best": (1452, 5, None, 0, 26.9512, 20.5645, 0, 0),
+        }
+        for arm, (median, n, ok, ok_n, mean, wall_median, changes, missing) in expected.items():
+            summary = arms[arm]["summary"]
+            self.assertEqual((summary["provider_latency_ms"]["median"], summary["provider_latency_ms"]["samples"]), (median, n))
+            self.assertEqual((summary["provider_latency_ms_successful"]["median"], summary["provider_latency_ms_successful"]["samples"]), (ok, ok_n))
+            self.assertAlmostEqual(summary["wall_seconds_per_task"]["mean"], mean, places=3)
+            self.assertAlmostEqual(summary["wall_seconds_per_task"]["median"], wall_median, places=3)
+            self.assertEqual(summary["wall_seconds_per_task"]["tasks"], 5)
+            self.assertEqual(summary["observed_model_changes"], changes)
+            self.assertEqual(summary["receipts_missing"], missing)
+            per_pass = summary["cost_per_pass_components_usd"]
+            self.assertEqual(per_pass["undefined_reason"], "0 passed tasks")
+            self.assertTrue(all(per_pass[key] is None for key in ("cached_input", "uncached_input", "cache_write", "output", "total")))
+            self.assertIn("paid prices unverified", summary["pricing_basis"])
+        self.assertIsNone(arms["B"]["summary"]["switches"])  # missing receipt stays N/A, never 0
+        self.assertEqual(len([row for arm in arms.values() for row in arm["tasks"]]), 15)
+
+    def test_cost_per_pass_splits_components_only_when_tasks_pass(self):
+        costs = {"input": 0.3, "cacheRead": 0.1, "cacheWrite": 0.0, "output": 0.6, "total": 1.0}
+        self.assertEqual(audit["cost_per_pass"](costs, 2), {"undefined_reason": None, "cached_input": 0.05,
+                         "uncached_input": 0.15, "cache_write": 0.0, "output": 0.3, "total": 0.5})
+        self.assertIsNone(audit["cost_per_pass"](costs, 0)["output"])
+
+    def test_results_markdown_contains_the_generated_table_and_no_shell_residue(self):
+        root = audit["ROOT"]
+        completed = subprocess.run([sys.executable, "-B", str(root / "scripts/audit-results.py"), "--check-results",
+                                    str(root / "RESULTS.md")], capture_output=True, text=True)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            corrupted = Path(directory) / "RESULTS.md"
+            corrupted.write_text((root / "RESULTS.md").read_text() + "\nCache writes were 0 tokens and /bin/zsh\n")
+            completed = subprocess.run([sys.executable, "-B", str(root / "scripts/audit-results.py"), "--check-results",
+                                        str(corrupted)], capture_output=True, text=True)
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("shell-expansion residue", completed.stdout + completed.stderr)
+
+    def test_switch_evidence_reproduces_documented_break_evens(self):
+        root = audit["ROOT"]
+        data = json.loads(subprocess.run([sys.executable, "-B", str(root / "scripts/switch-evidence.py")],
+                                         capture_output=True, text=True, check=True).stdout)
+        call4, call5 = data["historical_tuning"]
+        self.assertAlmostEqual(call4["stay_usd"], 0.011652, places=12)
+        self.assertAlmostEqual(call4["switch_usd"], 0.00066056, places=12)
+        self.assertAlmostEqual(call4["signed_usd"], -0.00044544, places=12)
+        self.assertAlmostEqual(call4["volume_split_usd"]["input"], -0.00009588, places=12)
+        self.assertAlmostEqual(call4["volume_split_usd"]["output"], -0.00034956, places=12)
+        self.assertAlmostEqual(call5["signed_usd"], -0.00043082, places=12)
+        self.assertAlmostEqual(call5["volume_usd"], -0.0003489, places=12)
+        self.assertAlmostEqual(call5["cache_usd"], -0.00008192, places=12)
+        even = data["break_even_frozen_registry_rates"]
+        self.assertIn("P < 66.5n + 432o", even["closed_form"])
+        plain = even["example_60000_prefix_no_new_tokens"]
+        self.assertAlmostEqual(plain["continuous_output_threshold"], 1200 / 8.64, places=9)
+        self.assertEqual(plain["minimum_whole_output_tokens"], 139)
+        premium = even["hypothetical_1_25x_economy_write_premium"]
+        self.assertAlmostEqual(premium["continuous_output_threshold"], 3750 / 8.64, places=9)
+        self.assertEqual(premium["minimum_whole_output_tokens"], 435)
+        self.assertAlmostEqual(data["frozen_pinned_A_copier"]["uncached_same_transcript_counterfactual_usd"], 0.412383, places=9)
+
     def test_partial_records_preserve_nulls(self):
         with tempfile.TemporaryDirectory() as directory:
             jobs = Path(directory)

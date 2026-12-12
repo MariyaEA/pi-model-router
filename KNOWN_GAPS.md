@@ -13,10 +13,16 @@ Sections 1 and 2 describe the current implementation on this branch. Section 3 k
 
 **Policy and accounting**
 - **Policy versions.**
-  - The frozen results came from policy **1.0.0** (`000e4fe`). The current code runs **2.4.0**. Questions about the five frozen Best decisions are about 1.0.0 behaviour.
-  - Those decisions were replayed offline under 2.4.0, and both engines still stay ([evidence/replay/](evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl)).
+  - The frozen results came from policy **1.0.0** (`000e4fe`). The current code runs **2.5.0**. Questions about the five frozen Best decisions are about 1.0.0 behaviour.
+  - Those decisions were replayed offline under 2.5.0. Both engines still stay, and the coordinator records the Groq alternative at $0.00045554 (hermes $0.00054377), not permitted by P03 ([evidence/replay/](evidence/replay/frozen-best-decisions-policy-2.5.0.jsonl)).
   - The replay is a counterfactual, not a result. It assumes both providers were ready, because the frozen run recorded no readiness.
   - Commits `972da4f` and `dc37616` changed behaviour while still labelled 2.3.0. Version 2.4.0 now covers them ([POLICY.md](POLICY.md#version-history)).
+- **Switch economics.**
+  - No provider cache TTL is published for these models, so the default TTL is 0 and every stay is priced cold. Warm-cache economics are shown only in controlled tests with an explicit TTL assumption. That is why tuning call 5 over-forecast by $0.00008192.
+  - Output is forecast as 1,000 tokens until a model has outputs. In tuning call 4 that caused 78% of a −$0.00044544 error.
+  - `decision.alternative` prices the first other allowed model. That is exact for the current two-model pools, but a pool with three or more models would need one estimate per model.
+  - Switch estimates use registry list prices. Paid prices, billing tier and invoices are unverified.
+- **Pinned-A estimate.** It assumes the same token counts and that another provider's cache reads would also have been cache reads on A. The uncached scenario is not a guaranteed upper bound. It is an estimate, never a measured saving.
 - **Policy files.** The rule values live in `src/policy/config.ts` and the allowed models in `src/model-pools.json`. Engine thresholds live in the engine source, not in a policy file.
 - Protected-path detection covers structured `path` fields and recognizable literal shell paths. It cannot resolve every expansion, symlink, glob, computed path or external process.
 - The USD 2 ceiling is checked against Pi-reported usage and registry-based projections. It cannot guarantee invoiced spend.
@@ -30,6 +36,9 @@ Sections 1 and 2 describe the current implementation on this branch. Section 3 k
   - Harbor 0.28.0's Pi agent moves Pi to an isolated config directory (`/tmp/harbor-pi-agent`) only for custom endpoints or MCP servers (`harbor/agents/installed/pi.py:495-507`).
   - Recovery uses the built-in `--provider openrouter` with neither, and install and run both go through `exec_as_agent` as the same user, so Pi reads the file the adapter wrote. This was checked by reading Harbor's source, not by a live run.
   - If a future Harbor setup does isolate the directory, the router blocks the request rather than sending it unguarded.
+- **Switch-loss counts** (`switch_context.lost`) re-implement Pi 1.8.0's `transformMessages` rules for counting. They do not read Pi's transformed messages. The controlled test checks them against the actual outgoing Groq payload for one Gemini→Groq case with synthetic thinking parts only. Tool-call ID renormalization is counted as eligible calls, not confirmed changes.
+- **Sub-task spec.** It has four fields and no dedicated observed-evidence field. Error output or findings the child needs must be written into `constraints`, or they are lost. `subtask_requested` records counts, not the spec text.
+- **`/route` output.** In Harbor's print mode the explanation is written to the `route_command` trace. Nothing in the benchmark runner invokes `/route`.
 - Context fingerprints compare Pi’s logical state at the same boundary. They do not prove semantic equivalence. Provider wire formats and model interpretation can differ, and local invalidation does not clear remote caches.
 - Subtask handoff was tested with a real Pi 1.8.0 SDK host and intercepted transport. Pi’s shipped interactive, print/JSON and RPC hosts were inspected, not run end-to-end. Other SDK embeddings are unverified.
 
@@ -59,8 +68,9 @@ Sections 1 and 2 describe the current implementation on this branch. Section 3 k
   - Under the evidence-coverage reading, P1 and P2 are unresolved and the full-set score is undefined.
   - A narrow reading of P3 gives 0.1438.
   - See [PREDICTION_REVIEW.md](PREDICTION_REVIEW.md).
+- **The frozen traces do not price the alternative model.** All five frozen Best records log a "switch" estimate equal to the stay estimate, because 1.0.0 priced the current model again (SE-1, fixed in 2.5.0). The traces are not rewritten. The Groq figures in RESULTS come from the replay.
 - **No held-out switch.** No held-out run has recorded a successful cross-provider switch, a pass or a defined cost per pass. So switch estimates can't be checked against held-out reported usage, and context loss at a switch is shown only in tests and the tuning trace.
-- **The current implementation has no held-out evaluation.** The frozen results describe 1.0.0 code only. The 2.4.0 replay of the five decisions is offline and counterfactual.
+- **The current implementation has no held-out evaluation.** The frozen results describe 1.0.0 code only. The 2.5.0 replay of the five decisions is offline and counterfactual. The controlled evidence in `evidence/controlled/` comes from synthetic provider responses, not live runs.
 - **Receipts can be missing.** A process killed before `session_shutdown` lacks a final receipt, as with frozen B pyinfra.
 - **Two rubric versions.** The final rubric (eight rows) and the earlier six-category audit were both reconciled in [RUBRIC_AUDIT.md](RUBRIC_AUDIT.md), which assigns no score.
 - **Submission limits.**
@@ -78,7 +88,7 @@ These are preserved as recorded for the official submission. Bracketed notes say
 - Cache TTL was a global zero and did not reproduce observed provider cache warmth.
 - Protected-path detection is heuristic, and the budget guard used estimated future usage.
 - The latency target was not enforced. [Current: P05 deadline and response-window admission exist but remain cooperative.]
-- Pacing was session-local and quota failures remained possible. Frozen A and Best hit Gemini 429s, and B hit Groq 413s.
+- Pacing was session-local and quota failures remained possible. The frozen traces record 5/4/5 provider failures (A/B/Best) as `stopReason: error` without an HTTP status. Status codes seen in uncommitted local Pi logs are not claimed, because no committed file supports them.
 - Fresh-subtask lifecycle and compaction lacked integration validation. [Current: covered by real-Pi tests with intercepted transport; no live end-to-end run.]
 - Core tests did not establish extension type safety. [Current: typecheck against pinned Pi 1.8.0 declarations.]
 - Baseline B retained protected-tool enforcement, which can confound the comparison. [Current: pinned A/B skip protected-tool intervention.]

@@ -15,9 +15,47 @@ import {
 } from "../economics/estimator.js";
 
 import type {
+  CallEstimate,
   ModelPricing,
   SwitchEstimate,
 } from "../economics/estimator.js";
+
+/**
+ * Stay-versus-alternative pricing for the model the session is NOT on. It is recorded on every
+ * decision so that a stay can be checked against the cost of actually switching. It is an
+ * economic comparison only: eligibility is reported, but selection is decided by policy and the
+ * coordinator, never by this estimate.
+ */
+export interface AlternativeEstimate {
+  kind: "alternative_model_estimate";
+  note: "Economic comparison only; policy decides whether a switch is permitted";
+  currentModel: string;
+  model: string | null;
+  available: boolean;
+  unavailableReason: string | null;
+  policyEligible: boolean | null;
+  policyRules: string[];
+  dispatchEligible: boolean | null;
+  switchPermitted: boolean | null;
+  inputs: {
+    prefixTokens: number;
+    newInputTokens: number;
+    expectedOutputTokens: number;
+    alternativeOutputTokens: number;
+    millisecondsSinceLastCall: number | null;
+    currentCacheTtlMs: number;
+    stayCacheWarm: boolean;
+    alternativeCacheWarm: false;
+    compactionOccurred: boolean;
+    freshSubtask: boolean;
+  };
+  pricing: { current: ModelPricing; alternative: ModelPricing | null };
+  stay: CallEstimate | null;
+  switch: CallEstimate | null;
+  stayUsd: number | null;
+  switchUsd: number | null;
+  savingsUsd: number | null;
+}
 
 export interface DispatchWindow {
   checkedAtMs: number;
@@ -43,6 +81,7 @@ interface RoutingDecisionDetails {
   selectedModel: ModelRef;
   plannedEffort: EngineRecommendation["effort"] | null;
   economics: SwitchEstimate | null;
+  alternative: AlternativeEstimate | null;
   estimatedCallCostUsd: number;
   dispatch?: DispatchWindow;
   reason: string;
@@ -56,8 +95,18 @@ export type RoutingDecision = RoutingDecisionDetails & (
 export class RoutingCoordinator {
   constructor(
     private readonly engine: DecisionEngine,
-    private readonly pool: ModelPool = ORIGINAL_POOL
+    readonly pool: ModelPool = ORIGINAL_POOL
   ) {}
+
+  private alternativeEstimate(
+    input: RoutingInput,
+    proposed: EngineRecommendation,
+    currentPricing: ModelPricing,
+    estimate: (pricing: ModelPricing, model: ModelRef) => SwitchEstimate,
+    canDispatch: (model: ModelRef) => boolean,
+  ): AlternativeEstimate {
+    return alternativeFor(this, input, proposed, currentPricing, estimate, canDispatch);
+  }
 
   async decide(
     input: RoutingInput
@@ -70,7 +119,7 @@ export class RoutingCoordinator {
     const base = { engine: this.engine.name, proposed, policy };
     const blocked = {
       ...base, selectedModel: current, plannedEffort: null,
-      economics: null, estimatedCallCostUsd: 0, action: "block" as const,
+      economics: null, alternative: null, estimatedCallCostUsd: 0, action: "block" as const,
     };
     if (policy.blocked) {
       return { ...blocked, blockCode: "session_budget", reason: policy.reason };
@@ -132,11 +181,12 @@ export class RoutingCoordinator {
 
     const switching = modelKey(selectedModel) !== modelKey(current);
     const estimatedCallCostUsd = switching ? economics.switch.totalUsd : economics.stay.totalUsd;
+    const alternative = this.alternativeEstimate(input, proposed, currentPricing, estimate, canDispatch);
     const planned = {
       ...base,
       ...(selectedPolicy !== policy ? { initialPolicy: policy } : {}),
       policy: selectedPolicy,
-      selectedModel, economics, estimatedCallCostUsd, dispatch,
+      selectedModel, economics, alternative, estimatedCallCostUsd, dispatch,
     };
 
     if (signals.sessionCostUsd + estimatedCallCostUsd > POLICY.sessionCostCeilingUsd) {
@@ -160,6 +210,68 @@ export class RoutingCoordinator {
       action: switching ? "switch" : "stay", reason,
     };
   }
+}
+
+function alternativeFor(
+  coordinator: { pool: ModelPool },
+  input: RoutingInput,
+  proposed: EngineRecommendation,
+  currentPricing: ModelPricing,
+  estimate: (pricing: ModelPricing, model: ModelRef) => SwitchEstimate,
+  canDispatch: (model: ModelRef) => boolean,
+): AlternativeEstimate {
+  const { signals, pricing } = input;
+  const current = signals.currentModel;
+  const model = coordinator.pool.allowed.find(item => modelKey(item) !== modelKey(current));
+  const alternativePricing = model ? pricing[modelKey(model)] : undefined;
+  const stayOnly = estimateSwitch({
+    currentPricing, candidatePricing: currentPricing,
+    prefixTokens: signals.estimatedPrefixTokens, newInputTokens: input.newInputTokens,
+    expectedOutputTokens: input.expectedOutputTokens,
+    millisecondsSinceLastCall: signals.millisecondsSinceLastCall,
+    compactionOccurred: signals.compactionOccurred, freshSubtask: signals.freshSubtask,
+  });
+  const inputs = {
+    prefixTokens: signals.estimatedPrefixTokens,
+    newInputTokens: input.newInputTokens,
+    expectedOutputTokens: input.expectedOutputTokens,
+    alternativeOutputTokens: (model && input.outputByModel?.[modelKey(model)]) ?? input.expectedOutputTokens,
+    millisecondsSinceLastCall: signals.millisecondsSinceLastCall,
+    currentCacheTtlMs: currentPricing.cacheTtlMs,
+    stayCacheWarm: stayOnly.cacheWarm,
+    alternativeCacheWarm: false as const,
+    compactionOccurred: signals.compactionOccurred,
+    freshSubtask: signals.freshSubtask,
+  };
+  const common = {
+    kind: "alternative_model_estimate" as const,
+    note: "Economic comparison only; policy decides whether a switch is permitted" as const,
+    currentModel: modelKey(current),
+  };
+  if (!model || !alternativePricing) {
+    return {
+      ...common, model: model ? modelKey(model) : null, available: false,
+      unavailableReason: model ? "No registry pricing for the alternative model" : "The pool has no other allowed model",
+      policyEligible: null, policyRules: [], dispatchEligible: null, switchPermitted: null, inputs,
+      pricing: { current: currentPricing, alternative: null },
+      stay: stayOnly.stay, switch: null, stayUsd: stayOnly.stay.totalUsd, switchUsd: null, savingsUsd: null,
+    };
+  }
+  const priced = estimate(alternativePricing, model);
+  const alternativePolicy = enforcePolicy(signals, {
+    ...proposed, model, reason: "Economic comparison against the alternative model",
+  }, coordinator.pool);
+  const policyEligible = !alternativePolicy.blocked && alternativePolicy.switchAllowed &&
+    modelKey(alternativePolicy.recommendation.model) === modelKey(model);
+  const dispatchEligible = canDispatch(model);
+  return {
+    ...common, model: modelKey(model), available: true, unavailableReason: null,
+    policyEligible, policyRules: alternativePolicy.appliedRules, dispatchEligible,
+    switchPermitted: policyEligible && dispatchEligible, inputs,
+    pricing: { current: currentPricing, alternative: alternativePricing },
+    stay: priced.stay, switch: priced.switch,
+    stayUsd: priced.stay.totalUsd, switchUsd: priced.switch.totalUsd, savingsUsd: priced.savingsUsd,
+  };
 }
 
 export function hasResponseHeadroom(dispatchAtMs: number, deadlineAtMs: number, minimumResponseMs: number): boolean {

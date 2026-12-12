@@ -50,7 +50,7 @@ None of these is an invoice.
 This shows that a cost-free downgrade is rejected. It does not show a successful cross-provider switch.
 
 **Safeguards observed:**
-- Every OpenRouter request trace records `mutation: recovery_price_guard`, meaning the router itself added the no-fallback and maximum-price fields at `dc37616`. NVIDIA requests record `mutation: none`. The current code (policy 2.4.0) no longer edits requests. Pi applies the same fields from model configuration, and the router verifies them. That configuration has not been run live.
+- Every OpenRouter request trace records `mutation: recovery_price_guard`, meaning the router itself added the no-fallback and maximum-price fields at `dc37616`. NVIDIA requests record `mutation: none`. Since policy 2.4.0 the code no longer edits requests. Pi applies the same fields from model configuration, and the router verifies them. That configuration has not been run live.
 - `session_start` records `cacheWarmingVeto: true` in all arms.
 - No `budget_or_policy_block`, `recovery_nonzero_usage` or summary veto occurred.
 

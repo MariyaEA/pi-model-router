@@ -1,4 +1,4 @@
-# Routing policy 2.4.0
+# Routing policy 2.5.0
 
 ## In plain language
 
@@ -18,7 +18,7 @@ The router picks which AI model answers each step of a coding task.
 
 ## Where the policy lives
 
-- **Version and limits:** [src/policy/config.ts](src/policy/config.ts) holds version `2.4.0`, the protected directories (`payments`, `auth`), the minimum protected tier, the USD 2 ceiling, the 15,000 ms target, the 5,000 ms response window and the 3-step downgrade gate.
+- **Version and limits:** [src/policy/config.ts](src/policy/config.ts) holds version `2.5.0`, the protected directories (`payments`, `auth`), the minimum protected tier, the USD 2 ceiling, the 15,000 ms target, the 5,000 ms response window and the 3-step downgrade gate.
 - **Allowed models:** [src/model-pools.json](src/model-pools.json) defines the allowed models, providers, endpoints, pacing intervals and cache-TTL variables for each pool:
   - `original`: Gemini 3.5 Flash as frontier and Groq `openai/gpt-oss-20b` as economy;
   - `recovery`: OpenRouter Nemotron 3 Ultra `:free` as frontier and NVIDIA Nemotron 3.5 Lightning as economy.
@@ -51,12 +51,18 @@ The engine only proposes a model and effort. The policy rules run after the engi
   - Commit `972da4f` added the recovery pool and its safeguards: zero-price checks, OpenRouter no-fallback fields added in the request hook, the summary veto, and a stop on any reported charge. It also moved the allowed models from `config.ts` into `src/model-pools.json`.
   - Commit `dc37616` replaced the recovery economy model.
   - Original-pool behaviour did not change, because the charge stop applies only to recovery-pool usage.
-- **2.4.0** (current) covers those changes and three new ones:
+- **2.4.0** (commit `203293e`) covers those changes and three new ones:
   - The recovery routing now comes from Pi model configuration, and the router only checks it, so it no longer edits the request.
   - The arm checker also stops on `tool_policy_block`, `historical_usage_invalid` and `subtask_initialization_failed`.
   - The arm checker now checks recovery receipts even when the launch provenance file is missing.
 
-No result from 2.4.0 has been measured on held-out tasks. The five frozen Best decisions were replayed offline under 2.4.0 as labelled counterfactuals: both engines still stay ([evidence/replay/](evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl), `npx vitest run tests/replay`).
+- **2.5.0** (current). The rules P01–P05, their thresholds and their order are unchanged. The changes are in what is recorded and shown:
+  - Every decision records `decision.alternative`. This is the other allowed model priced on the same inputs, with policy eligibility, dispatch eligibility and whether a switch is permitted. In 1.0.0–2.4.0 a stay's "switch" estimate priced the current model again. The new field is economics only and never selects a model.
+  - Receipts add `pinnedAEstimate`, labelled "ESTIMATE — counterfactual, not measured spend or verified savings". It reprices the reported token components at A's rates. The older `pinnedAEstimatedCostUsd` and `estimatedCounterfactualDifferenceUsd` fields are kept for compatibility. They hold the uncached scenario.
+  - `/route` explains up to the latest five decisions in plain words.
+  - `switch_context.lost`, `firstRequestAfterSwitch` and a counts-only `subtask_requested` record what a switch or sub-task keeps and drops.
+
+No result from 2.5.0 has been measured on held-out tasks. The five frozen Best decisions were replayed offline under 2.5.0 as labelled counterfactuals. Both engines still stay, and the recorded Groq alternative is $0.00045554, or $0.00054377 for hermes, which P03 does not permit ([evidence/replay/](evidence/replay/frozen-best-decisions-policy-2.5.0.jsonl), `npx vitest run tests/replay`).
 
 ## Appendix: implementation detail
 
@@ -69,7 +75,8 @@ No result from 2.4.0 has been measured on held-out tasks. The five frozen Best d
 | P03 downgrade gate | `enforcePolicy` (frontier→economy needs `minimumDowngradeSuccesses` = 3 and no active tool or test failure) | `policy.test.ts` “P03 blocks premature downgrades”, “P03 blocks downgrades with active failures”, “permits safe downgrades”; `coordinator.test.ts` “blocks economy fallback before the P03 stable-progress threshold” |
 | P04 budget | `enforcePolicy` (accumulated spend ≥ USD 2 or invalid → block); `RoutingCoordinator.decide` in [src/routing/coordinator.ts](src/routing/coordinator.ts) (`projected_budget`); router `turn_start` (`invalid_usage`) | `policy.test.ts` P04 cases; `coordinator.test.ts` budget and projected-budget cases; `pi-runtime.test.ts` “blocks a projected-budget overrun before dispatch…” |
 | P05 deadline and response window | `TurnDeadline` in [src/routing/turn-deadline.ts](src/routing/turn-deadline.ts); `hasResponseHeadroom` and `canDispatch` in `RoutingCoordinator.decide`; router `eligibleDispatchAt`, `paceProvider`, `before_provider_request` | `turn-deadline.test.ts`; `pi-runtime.test.ts` deadline, pacing, retry-backoff and headroom cases (“switches to ready Google instead of leaving Groq one millisecond to respond”, “blocks after pacing when elapsed time consumes the response reserve”, “counts Pi retry backoff against the original deadline”) |
-| Economics | `estimateSwitch` and `estimateCall` in [src/economics/estimator.ts](src/economics/estimator.ts); `fromRegistryCost` in [src/economics/provider-pricing.ts](src/economics/provider-pricing.ts); `forecastOutput` in [src/economics/forecast.ts](src/economics/forecast.ts); `RoutingCoordinator.decide` | `economics.test.ts`, `forecast.test.ts`, `coordinator.test.ts` |
+| Economics | `estimateSwitch` and `estimateCall` in [src/economics/estimator.ts](src/economics/estimator.ts); `fromRegistryCost` in [src/economics/provider-pricing.ts](src/economics/provider-pricing.ts); `forecastOutput` in [src/economics/forecast.ts](src/economics/forecast.ts); `RoutingCoordinator.decide` and `alternativeFor` in [src/routing/coordinator.ts](src/routing/coordinator.ts) | `economics.test.ts`, `forecast.test.ts`, `coordinator.test.ts`, `switch-economics.test.ts` (historical calls 4 and 5, break-evens, alternative estimate, floor precedence) |
+| Explanation | `describeStatus`, `describeDecision`, `repriceAtA` and `pinnedAEstimate` in [src/explain/route-status.ts](src/explain/route-status.ts); router `/route` command and `receipt()` | `route-status.test.ts`; `pi-runtime.test.ts` controlled-evidence block |
 
 ### Decision engines
 
@@ -134,7 +141,18 @@ On startup, resume, or fork, the router reconstructs accounting from Pi’s raw 
 
 Forecast v1 uses a recent per-model p75 over up to eight successful output counts. With no samples it uses a 1,000-token engineering assumption. The pending input heuristic uses Pi’s context observation, projected messages and previous observed prefix size. The reusable portion additionally requires the same session and model, a matching ordered logical prefix and tool schema, a successful cache-read observation, and a configured model TTL. The router checks the logical prefix at Pi’s final context hook before retaining observations. Provider TTL is unknown by default. `ROUTER_GEMINI_CACHE_TTL_MS` and `ROUTER_GROQ_CACHE_TTL_MS` (original pool) and `ROUTER_OPENROUTER_CACHE_TTL_MS` and `ROUTER_NVIDIA_CACHE_TTL_MS` (recovery pool) opt into operator assumptions. Matching context is necessary for reuse in the model and does not establish provider-side reuse.
 
-A registry cache-write rate of zero remains zero. Only an absent rate falls back to the input rate. For these adapters the forecast models ordinary input on a miss and does not assume explicit cache writes. Matched successful usage receives signed and absolute error, with volume, cache and residual pricing components. The pinned-A same-transcript scenario reprices observed assistant tokens with uncached frontier rates. The receipt’s `pinnedAEstimatedCostUsd` and `estimatedCounterfactualDifferenceUsd` fields are counterfactual values, including when the actual model was pinned A. `reportedAssistantUsageCostUsd` is the observed assistant-usage basis for the comparison. The difference does not establish realized savings.
+A registry cache-write rate of zero remains zero. Only an absent rate falls back to the input rate. For these adapters the forecast models ordinary input on a miss and does not assume explicit cache writes. Matched successful usage receives signed and absolute error, with volume, cache and residual pricing components.
+
+**Pinned-A estimate.** The receipt and `/route` show `pinnedAEstimate`, labelled **"ESTIMATE — counterfactual, not measured spend or verified savings"**.
+
+- **Method:** each assistant call's reported uncached input, cache read, cache write and output tokens are repriced at configuration A's registry rates (`repriceAtA`).
+- **Assumptions:**
+  - A would have used the same token counts.
+  - Cache reads reported by another provider would also have been cache reads on A. This is the component-preserving assumption; A's cache may not have been warm.
+- **Pinned to A itself:** if the session was pinned to A, the estimate equals the reported cost.
+- **Uncached scenario:** every input token at A's uncached rate. It is a scenario under the same token counts, not a guaranteed upper bound.
+- **Legacy fields:** `pinnedAEstimatedCostUsd` and `estimatedCounterfactualDifferenceUsd` keep their 1.0.0 meaning, the uncached scenario. The frozen A copier receipt shows $0.412383 against $0.1861851 reported for that same pinned-A run, so the legacy difference is not a saving.
+- **Not a saving:** no figure here establishes realized savings.
 
 In benchmark mode (`ROUTER_BENCHMARK=1`, set by the Harbor adapter) and in every recovery-pool session, the extension vetoes Pi cache warming in A, B and Best. The original frozen traces do not establish the historical warming configuration. Auxiliary usage and branch summaries are accounted when Pi supplies durable entries. Compaction and other auxiliary categories are independent from assistant forecast reconciliation.
 

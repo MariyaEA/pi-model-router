@@ -17,7 +17,7 @@ Nothing here claims more than the five frozen held-out runs show about routing q
 | C3 | Best made five stay decisions and no switches. Each first call failed at the provider. | High | [traces/decisions/](traces/decisions/), [traces/Best/](traces/Best/) | No held-out switch exists, so held-out switch economics can't be checked against reported usage. |
 | C4 | The frozen plugin did not rewrite the request: all 102 context records in A, B and Best show `mutation: "none"`. | High | [traces/](traces/) `context` records | This covers what the router logged, not what the provider received. |
 
-## Current implementation, policy 2.4.0 (tests and offline replay only, no held-out run)
+## Current implementation, policy 2.5.0 (tests, controlled evidence and offline replay only, no held-out run)
 
 | # | Claim | Confidence | Evidence | Limit |
 |---|---|---|---|---|
@@ -26,7 +26,9 @@ Nothing here claims more than the five frozen held-out runs show about routing q
 | C7 | A warm prefix can make staying cheaper than switching. | High for the arithmetic; Low for real use | `tests/unit/forecast.test.ts` | Provider TTLs are unmeasured, so live forecasts are always cold. |
 | C8 | Compaction resets cache assumptions while keeping spend and protected paths. | High (controlled) | `pi-runtime.test.ts` "performs Pi compaction and keeps cold context…" | Pi's summary request bypasses router pacing and the deadline. |
 | C8a | In recovery mode, the current code doesn't edit the request. Pi sends the no-fallback, zero-price OpenRouter routing from its model configuration, and the router blocks a request instead of repairing it when that routing is missing or altered. | High (controlled) | `pi-runtime.test.ts` "sends OpenRouter zero-price routing from Pi model configuration without rewriting the request", "fails closed instead of repairing %s OpenRouter routing configuration"; `tests/unit/models.test.ts` | Not run live. The earlier recovery runs, at `dc37616`, did rewrite the request (`recovery_price_guard`). |
-| C8b | Under policy 2.4.0, both engines would still have made the same five frozen Best decisions: stay on Gemini, no rule fired, the same stay estimates. | High (replay) | [evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl](evidence/replay/frozen-best-decisions-policy-2.4.0.jsonl); `npx vitest run tests/replay` | An offline counterfactual that assumes the providers were ready. It is not a benchmark result. |
+| C8b | Under policy 2.5.0, both engines would still have made the same five frozen Best decisions: stay on Gemini, no rule fired, the same stay estimates. | High (replay) | [evidence/replay/frozen-best-decisions-policy-2.5.0.jsonl](evidence/replay/frozen-best-decisions-policy-2.5.0.jsonl); `npx vitest run tests/replay` | An offline counterfactual that assumes the providers were ready. It is not a benchmark result. |
+| C8c | Every decision now records the priced alternative model. For the frozen decisions that is Groq at $0.00045554 ($0.00054377 for hermes) against a $0.009843 ($0.0106215) stay, and P03 does not permit it. | High (controlled and replay) | `tests/unit/switch-economics.test.ts`; [evidence/replay/](evidence/replay/frozen-best-decisions-policy-2.5.0.jsonl) | The frozen 1.0.0 traces do not contain this field; their logged "switch" estimate equals the stay. |
+| C8d | A same-session Gemini→Groq switch keeps the transcript, system prompt and tool schemas. Pi drops Gemini's thinking blocks and signatures from the next request. | High (controlled) | [evidence/controlled/switch-loss-and-route.jsonl](evidence/controlled/switch-loss-and-route.jsonl); `pi-runtime.test.ts` "records what a Gemini-to-Groq switch drops" | Synthetic provider responses; not observed on a held-out run. |
 
 ## Historical tuning evidence
 

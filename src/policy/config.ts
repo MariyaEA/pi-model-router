@@ -1,5 +1,5 @@
 export const POLICY = Object.freeze({
-  version: "2.4.0",
+  version: "2.5.0",
 
   protectedDirectories: Object.freeze([
     "payments",
