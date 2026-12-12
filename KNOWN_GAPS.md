@@ -1,5 +1,18 @@
 # Known gaps
 
+## Current runtime limits
+
+- A timeout or a policy abort can terminate the active Pi agent run and end a headless benchmark task.
+- Manual routing-off mode disables router budget enforcement. The router’s projected budget does not guarantee billed spend.
+- Automatic compaction and auxiliary requests may occur outside the router’s current turn-deadline boundary.
+- The response window is an admission assumption. A provider can take longer, fail, or continue processing after local cancellation.
+- Provider cooldown is local to the extension instance. Admission avoids waits that would consume the response window, but cannot account for other callers, provider quotas, or every adapter-internal retry. A payload handoff is counted conservatively when Pi cannot confirm dispatch.
+- Manual restoration preflight can catch missing configuration before interruption. Pi does not offer an atomic restore operation. A later failure may leave routed mode active with the original work already interrupted.
+
+## Historical evaluation limitations
+
+The bullets and evaluation notes below describe the historical frozen submission. See POLICY.md for the current runtime controls, their verification scope, and remaining operating limits.
+
 - Official evaluation outcomes and complete trace coverage must be verified after execution.
 - Cache TTL is conservative and not provider-calibrated; registry-derived costs are not billed invoices.
 - Cross-provider tool compatibility is not established for every task.

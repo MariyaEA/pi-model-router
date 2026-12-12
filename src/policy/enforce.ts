@@ -23,6 +23,10 @@ export function isProtectedPath(path: string): boolean {
   );
 }
 
+export function protectedShellPaths(command: string): string[] {
+  return command.split(/[\s"'`;|&<>()]+/).filter(isProtectedPath);
+}
+
 export function enforcePolicy(
   signals: RoutingSignals,
   proposed: EngineRecommendation
@@ -104,6 +108,7 @@ export function enforcePolicy(
       recommendation,
       appliedRules,
       switchAllowed: false,
+      requiresModelChange: false,
       blocked: true,
       reason: "Session budget exhausted or invalid",
     };
@@ -115,6 +120,7 @@ export function enforcePolicy(
     switchAllowed:
       modelKey(recommendation.model) !==
       modelKey(signals.currentModel),
+    requiresModelChange: protectedWork && signals.currentModel.tier !== POLICY.minimumProtectedTier,
     blocked: false,
     reason: recommendation.reason,
   };

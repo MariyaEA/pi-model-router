@@ -28,11 +28,11 @@ The routing plugin is implemented in `extensions/` and `src/`.
 
 ## Final evaluation and reproducibility
 
-Pinned agent: Pi 1.8.0 (`@earendil-works/pi-coding-agent`). Benchmark runner: Harbor 0.28.0. Install project dependencies with `npm ci`; run all 60 tests with `npm test`. The official runner requires Docker, Harbor, the architecture-specific Pi runtime archives in `.local-runtime/`, and authorized Gemini/Groq API keys supplied through the environment. Never commit credentials.
+Pinned agent: Pi 1.8.0 (`@earendil-works/pi-coding-agent`). Benchmark runner: Harbor 0.28.0. Install project dependencies with `npm ci`; run the test suite with `npm test`. The Pi runtime tests intercept Fetch and do not use provider accounts. The official runner requires Docker, Harbor, the architecture-specific Pi runtime archives in `.local-runtime/`, and authorized Gemini/Groq API keys supplied through the environment. Never commit credentials.
 
-Run `CONCURRENCY=1 bash scripts/run-benchmarks.sh all` from the repository root after preparing the runtime archives and official images. The runner selects the five tasks listed in `HELDOUT.md`. A, B and Best are evaluated separately. The evaluated implementation is commit `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`.
+The runner selects the five tasks listed in `HELDOUT.md` and runs A, B, and Best separately. The historical evaluation used commit `000e4fe5d8db9a78ec4ca31dc03d1608aba4758c`. The working version uses the operating modes described in POLICY.md.
 
-Interactive extension: `pi --extension "$PWD/extensions/router.ts"`. `/route` displays routing information; `/route off` disables automatic routing. See `DESIGN.md`, `POLICY.md`, `KNOWN_GAPS.md`, `FAILURES.md`, `CLAIMS.md`, `PREDICTIONS.md` and `MEMO.md`.
+Load the interactive extension with `pi --extension "$PWD/extensions/router.ts"`. Use `/route` for status, `/route off` to restore the last manual model and effort, and `/route on` to resume routing. See `DESIGN.md`, `POLICY.md`, `KNOWN_GAPS.md`, `FAILURES.md`, `CLAIMS.md`, `PREDICTIONS.md` and `MEMO.md`.
 
 Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluation infrastructure and tasks. The project adds the routing extension, policy, engines, economics, state and observability logic.
 
@@ -42,7 +42,7 @@ Credits: Pi provides the agent harness; Harbor and SWE-rebench provide evaluatio
 - Original evidence checkpoint: e696aee
 - Supplementary recovery implementation: 9c8d5b7
 
-The official implementation remains unchanged.
+The historical runs used the frozen implementation above. The current working version includes runtime controls documented in POLICY.md.
 Recovery results are documented in RECOVERY.md.
 
 ### Final deliverables

@@ -4,7 +4,7 @@ import { buildSubtaskPrompt } from
 import type { SubtaskSpec } from
   "../src/context/integrity.ts";
 
-import type { ExtensionAPI } from
+import type { ExtensionAPI, ExtensionContext } from
   "@earendil-works/pi-coding-agent";
 
 import { RuntimeState } from
@@ -13,7 +13,7 @@ import { RuntimeState } from
 import { contextFingerprint } from
   "../src/context/integrity.ts";
 
-import { RoutingCoordinator } from
+import { hasResponseHeadroom, RoutingCoordinator } from
   "../src/routing/coordinator.ts";
 
 import { createEngine } from
@@ -34,25 +34,66 @@ import {
 import type { ModelPricing } from
   "../src/economics/estimator.ts";
 
-export default function (pi: ExtensionAPI) {
-  let state = new RuntimeState();
+import { POLICY } from "../src/policy/config.ts";
+import { isProtectedPath, protectedShellPaths } from "../src/policy/enforce.ts";
+import { TurnDeadline } from "../src/routing/turn-deadline.ts";
 
-  const engineName =
-    process.env.ROUTER_ENGINE || "rules";
+type Mode = "routed" | "manual" | "pinned";
+type Selection = {
+  model: NonNullable<ExtensionContext["model"]>;
+  effort: ReturnType<ExtensionAPI["getThinkingLevel"]>;
+};
 
-  const coordinator = new RoutingCoordinator(
-    createEngine(engineName)
-  );
+interface RouterOptions {
+  now?: () => number;
+  deadlineMs?: number;
+  minimumResponseMs?: number;
+  providerIntervalMs?: (provider: string) => number;
+}
 
-  const trace = new TraceRecorder(
-    process.env.ROUTER_TRACE ||
-    "/tmp/router-trace.jsonl"
-  );
+const providerIntervalMs = (provider: string) =>
+  provider === "google" ? 13000 : provider === "groq" ? 65000 : 0;
 
-  let enabled = process.env.ROUTER_ENABLED !== "false";
+export default function router(pi: ExtensionAPI) {
+  installRouter(pi);
+}
+
+export function installRouter(pi: ExtensionAPI, options: RouterOptions = {}) {
+  const state = new RuntimeState();
+  const now = options.now ?? (() => performance.now());
+  const limitMs = options.deadlineMs ?? POLICY.targetLatencyMs;
+  const minimumResponseMs = options.minimumResponseMs ??
+    Number(process.env.ROUTER_MIN_RESPONSE_MS ?? POLICY.minimumResponseMs);
+  if (!Number.isSafeInteger(minimumResponseMs) || minimumResponseMs <= 0 || minimumResponseMs > limitMs) {
+    throw new Error("ROUTER_MIN_RESPONSE_MS must be a positive integer within the turn deadline");
+  }
+  const engineName = process.env.ROUTER_ENGINE || "rules";
+  const coordinator = new RoutingCoordinator(createEngine(engineName));
+  const trace = new TraceRecorder(process.env.ROUTER_TRACE || "/tmp/router-trace.jsonl");
+  const configuredMode = process.env.ROUTER_MODE ??
+    (process.env.ROUTER_ENABLED === "false" ? "manual" : "routed");
+  if (configuredMode !== "routed" && configuredMode !== "manual" && configuredMode !== "pinned") {
+    throw new Error("Invalid ROUTER_MODE");
+  }
+  let mode: Mode = configuredMode;
+  const pin = process.env.ROUTER_PIN_MODEL;
+  const pinEffort = process.env.ROUTER_PIN_EFFORT;
+  if (mode === "pinned" && (
+    !ALLOWED_MODELS.some(model => modelKey(model) === pin) ||
+    !pinEffort || !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(pinEffort)
+  )) {
+    throw new Error("Pinned mode requires an allowlisted model and an explicit thinking level");
+  }
+
+  let engineerSelection: Selection | undefined;
+  let mutatingSelection = false;
+  let transitioning = false;
   let blocked = false;
+  let invalidUsage = false;
   let callId = 0;
-  let startedAt = 0;
+  let deadline: TurnDeadline | undefined;
+  let retryPending = false;
+  let providerStartedAt: number | undefined;
   let switches = 0;
   let sessionCost = 0;
   let pinnedAEstimate = 0;
@@ -61,40 +102,62 @@ export default function (pi: ExtensionAPI) {
 
   const modelMix: Record<string, number> = {};
   const testCalls = new Set<string>();
-
   const lastProviderRequest = new Map<string, number>();
 
-  async function paceProvider(provider: string) {
-    const intervalMs =
-      provider === "google" ? 13000 :
-      provider === "groq" ? 65000 : 0;
-
-    const previous = lastProviderRequest.get(provider);
-
-    const waitMs = previous === undefined
-      ? 0
-      : Math.max(0, previous + intervalMs - Date.now());
-
-    if (waitMs > 0) {
-      trace.write("rate_limit_wait", {
-        callId,
-        provider,
-        waitMs,
-        reason: "Free-tier request pacing",
-      });
-
-      await new Promise<void>(
-        resolve => setTimeout(resolve, waitMs)
-      );
+  function rememberSelection(ctx: ExtensionContext) {
+    if (ctx.model) {
+      engineerSelection = { model: ctx.model, effort: ctx.thinkingLevel ?? pi.getThinkingLevel() };
     }
+  }
 
-    lastProviderRequest.set(provider, Date.now());
+  function block(ctx: ExtensionContext, code: string, reason: string) {
+    blocked = true;
+    deadline?.stop();
+    try {
+      trace.write("budget_or_policy_block", { callId, code, reason, mode });
+    } finally {
+      ctx.abort();
+    }
+  }
+
+  function eligibleDispatchAt(provider: string, checkedAtMs: number): number {
+    const previous = lastProviderRequest.get(provider);
+    if (previous === undefined) return checkedAtMs;
+    const intervalMs = (options.providerIntervalMs ?? providerIntervalMs)(provider);
+    return Math.max(checkedAtMs, previous + intervalMs);
+  }
+
+  async function paceProvider(provider: string, turn: TurnDeadline, ctx: ExtensionContext) {
+    const checkedAtMs = now();
+    const eligibleAtMs = eligibleDispatchAt(provider, checkedAtMs);
+    if (!hasResponseHeadroom(eligibleAtMs, turn.deadlineAtMs, minimumResponseMs)) {
+      block(ctx, "provider_not_ready", "Selected provider cannot dispatch before the deadline");
+      return false;
+    }
+    const waitMs = eligibleAtMs - checkedAtMs;
+    if (waitMs > 0) {
+      trace.write("rate_limit_wait", { callId, provider, waitMs, reason: "Provider request pacing" });
+      if (!await turn.wait(Math.ceil(waitMs))) return false;
+    }
+    if (!turn.check("before_dispatch")) return false;
+    if (!hasResponseHeadroom(now(), turn.deadlineAtMs, minimumResponseMs)) {
+      block(ctx, "provider_not_ready", "Remaining response headroom was consumed before dispatch");
+      return false;
+    }
+    return true;
+  }
+
+  function finishDeadline() {
+    deadline?.stop();
+    retryPending = false;
   }
 
   function receipt() {
     return {
       engine: engineName,
-      enabled,
+      enabled: mode === "routed",
+      mode,
+      policyVersion: POLICY.version,
       calls: callId,
       switches,
       modelMix,
@@ -106,126 +169,194 @@ export default function (pi: ExtensionAPI) {
     };
   }
 
-  pi.on("session_start", () => {
-    trace.write("session_start", {
-      engine: engineName,
-      enabled,
-    });
+  pi.on("session_start", (_event, ctx) => {
+    if (mode !== "pinned") rememberSelection(ctx);
+    trace.write("session_start", receipt());
   });
+
+  pi.on("model_select", (_event, ctx) => {
+    if (mode !== "pinned" && !mutatingSelection && !transitioning) rememberSelection(ctx);
+  });
+
+  pi.on("thinking_level_select", (event) => {
+    if (mode !== "pinned" && !mutatingSelection && !transitioning && engineerSelection) {
+      engineerSelection.effort = event.level;
+    }
+  });
+
+  function matchesPin(ctx: ExtensionContext): boolean {
+    return !!ctx.model && modelKey(ctx.model) === pin && ctx.thinkingLevel === pinEffort;
+  }
 
   pi.on("turn_start", async (_event, ctx) => {
     callId++;
-    startedAt = Date.now();
+    blocked = false;
+    providerStartedAt = undefined;
+    if (transitioning) {
+      block(ctx, "mode_transition", "Routing mode transition in progress");
+      return;
+    }
+    if (mode === "pinned") {
+      if (!matchesPin(ctx)) {
+        block(ctx, "pin_mismatch", "Active model or thinking level differs from the benchmark pin");
+      } else {
+        trace.write("routing_disabled", { callId, mode, model: pin, effort: pinEffort });
+      }
+      return;
+    }
 
-    if (!ctx.model) return;
+    let turn: TurnDeadline | undefined;
+    if (mode === "routed") {
+      if (!retryPending || !deadline?.active) {
+        finishDeadline();
+        const turnId = callId;
+        deadline = new TurnDeadline(limitMs, now, (stage, elapsedMs) => {
+          blocked = true;
+          try {
+            trace.write("turn_timeout", { callId, turnId, stage, elapsedMs, limitMs });
+          } finally {
+            ctx.abort();
+          }
+        });
+      }
+      retryPending = false;
+      deadline.bind(ctx.signal);
+      turn = deadline;
+    }
 
     const current = ALLOWED_MODELS.find(
-      model =>
-        model.provider === ctx.model?.provider &&
-        model.id === ctx.model?.id
+      model => model.provider === ctx.model?.provider && model.id === ctx.model?.id
     );
-
     if (!current) {
-      blocked = true;
-      trace.write("routing_error", {
-        callId,
-        reason: "Current model is not allowlisted",
-      });
-      ctx.abort();
+      block(ctx, "active_model", "Current model is missing or outside the allowlist");
       return;
     }
 
-    if (!enabled) {
-      trace.write("routing_disabled", {
-        callId,
-        model: modelKey(current),
-      });
-      return;
-    }
-
-    const pricing: Record<string, ModelPricing> = {};
-
-    for (const ref of ALLOWED_MODELS) {
-      const model = ctx.modelRegistry.find(
-        ref.provider,
-        ref.id
-      );
-
-      if (model) {
-        pricing[modelKey(ref)] =
-          fromRegistryCost(model.cost);
+    if (!engineerSelection) rememberSelection(ctx);
+    if (mode === "manual") {
+      if (current.tier !== POLICY.minimumProtectedTier && state.snapshot(current).touchedPaths.some(isProtectedPath)) {
+        block(ctx, "protected_path", "Select the frontier model for protected work");
+      } else {
+        trace.write("routing_disabled", { callId, mode, model: modelKey(current) });
       }
-    }
-
-    const signals = state.snapshot(current);
-
-    const systemTokens = Math.ceil(
-      ctx.getSystemPrompt().length / 4
-    );
-
-    const contextTokens = Math.max(
-      systemTokens,
-      ctx.getContextUsage()?.tokens ?? 0,
-      signals.estimatedPrefixTokens
-    );
-
-    const decision = await coordinator.decide({
-      signals,
-      pricing,
-      newInputTokens: Math.max(
-        0,
-        contextTokens - signals.estimatedPrefixTokens
-      ),
-      expectedOutputTokens: 1000,
-    });
-
-    trace.write("decision", {
-      callId,
-      signals,
-      pricing,
-      decision,
-    });
-
-    blocked = decision.action === "block";
-
-    if (blocked) {
-      trace.write("budget_or_policy_block", {
-        callId,
-        reason: decision.reason,
-      });
-      ctx.abort();
       return;
     }
 
-    if (decision.action === "switch") {
-      const selected = ctx.modelRegistry.find(
-        decision.selectedModel.provider,
-        decision.selectedModel.id
+    if (!turn || !turn.check("admission")) return;
+    if (invalidUsage) {
+      block(ctx, "invalid_usage", "Session usage could not be reconciled");
+      return;
+    }
+
+    try {
+      const pricing: Record<string, ModelPricing> = {};
+
+      for (const ref of ALLOWED_MODELS) {
+        const model = ctx.modelRegistry.find(
+          ref.provider,
+          ref.id
+        );
+
+        if (model) {
+          try {
+            pricing[modelKey(ref)] = fromRegistryCost(model.cost);
+          } catch {
+            block(ctx, "invalid_pricing", `Invalid registry pricing for ${modelKey(ref)}`);
+            return;
+          }
+        }
+      }
+
+      const signals = state.snapshot(current);
+
+      const systemTokens = Math.ceil(
+        ctx.getSystemPrompt().length / 4
       );
 
-      const success =
-        selected ? await pi.setModel(selected) : false;
+      const contextTokens = Math.max(
+        systemTokens,
+        ctx.getContextUsage()?.tokens ?? 0,
+        signals.estimatedPrefixTokens
+      );
 
-      trace.write("switch_result", {
-        callId,
-        requestedModel:
-          modelKey(decision.selectedModel),
-        success,
+      const decision = await coordinator.decide({
+        signals,
+        pricing,
+        newInputTokens: Math.max(
+          0,
+          contextTokens - signals.estimatedPrefixTokens
+        ),
+        expectedOutputTokens: 1000,
+        dispatchWindow: () => {
+          const checkedAtMs = now();
+          return {
+            checkedAtMs,
+            deadlineAtMs: turn.deadlineAtMs,
+            minimumResponseMs,
+            eligibleAtMs: Object.fromEntries(ALLOWED_MODELS.map(({ provider }) =>
+              [provider, eligibleDispatchAt(provider, checkedAtMs)]
+            )),
+          };
+        },
       });
 
-      if (!success) {
-        blocked = true;
-        ctx.abort();
+      if (!turn.check("routing") || transitioning) return;
+
+      trace.write("decision", {
+        callId,
+        signals,
+        pricing,
+        decision,
+      });
+
+      if (decision.action === "block") {
+        block(ctx, decision.blockCode, decision.reason);
         return;
       }
 
-      switches++;
-    }
+      mutatingSelection = true;
+      try {
+        if (decision.action === "switch") {
+          const selected = ctx.modelRegistry.find(decision.selectedModel.provider, decision.selectedModel.id);
+          let success = false;
+          let failure: "unavailable" | "rejected" | "exception" = "unavailable";
+          if (selected) {
+            try {
+              success = await pi.setModel(selected);
+              failure = "rejected";
+            } catch {
+              failure = "exception";
+            }
+          }
+          trace.write("switch_result", {
+            callId,
+            requestedModel: modelKey(decision.selectedModel),
+            success,
+            ...(success ? {} : { failure }),
+          });
+          if (!turn.check("model_selection") || transitioning) return;
+          if (!success) {
+            block(ctx, "model_change", `Model change failed: ${failure}`);
+            return;
+          }
+          switches++;
+        }
 
-    if (decision.action === "switch" ||
-        modelKey(decision.selectedModel) ===
-        modelKey(decision.policy.recommendation.model)) {
-      pi.setThinkingLevel(decision.effort);
+        if (decision.plannedEffort !== null) pi.setThinkingLevel(decision.plannedEffort);
+        if (turn.check("thinking_selection")) {
+          trace.write("decision_applied", {
+            callId,
+            model: ctx.model ? modelKey(ctx.model) : null,
+            effectiveEffort: pi.getThinkingLevel(),
+          });
+        }
+      } finally {
+        mutatingSelection = false;
+      }
+    } catch {
+      if (turn.check("routing") && !transitioning) {
+        block(ctx, "routing_error", "Routing could not validate pricing or apply the decision");
+      }
     }
   });
 
@@ -241,73 +372,64 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("before_provider_request", async (event, ctx) => {
-    if (ctx.model) {
-      await paceProvider(ctx.model.provider);
+    if (blocked || transitioning || ctx.signal?.aborted) return;
+    if (mode === "pinned" && !matchesPin(ctx)) {
+      block(ctx, "pin_mismatch", "Benchmark pin changed before dispatch");
+      return;
     }
-
-    startedAt = Date.now();
+    const fingerprint = contextFingerprint(event.payload);
+    const turn = deadline;
+    if (mode === "routed" && turn?.active) {
+      if (!turn.check("before_dispatch")) return;
+      if (ctx.model && !await paceProvider(ctx.model.provider, turn, ctx)) return;
+      if (transitioning || ctx.signal?.aborted || !turn.check("before_dispatch")) return;
+    }
+    providerStartedAt = now();
+    if (ctx.model && mode !== "pinned") {
+      lastProviderRequest.set(ctx.model.provider, providerStartedAt);
+    }
     trace.write("provider_request", {
       callId,
-      fingerprint: contextFingerprint(event.payload),
+      model: ctx.model ? modelKey(ctx.model) : null,
+      effort: ctx.thinkingLevel ?? null,
+      dispatchEvidence: "payload_handoff",
+      fingerprint,
       mutation: "none",
-      blockedDecision: blocked,
     });
-
-    // Observe only; do not rewrite the payload.
   });
 
   pi.on("tool_call", (event, ctx) => {
-    if (blocked) {
-      return {
-        block: true,
-        reason: "Router policy blocked further tool execution",
-        terminate: true,
-      };
+    if (blocked || transitioning || ctx.signal?.aborted) {
+      return { block: true, reason: "Router blocked further tool execution", terminate: true };
     }
+    if (mode === "pinned") return;
 
-    const input =
-      event.input as Record<string, unknown>;
-
-    if (typeof input.path === "string") {
-      state.recordPath(input.path);
-    }
-
+    const input = event.input as Record<string, unknown>;
+    if (typeof input.path === "string") state.recordPath(input.path);
     if (typeof input.command === "string") {
-      if (/\b(pytest|vitest|jest|npm test|go test|cargo test)\b/
-        .test(input.command)) {
+      if (/\b(pytest|vitest|jest|npm test|go test|cargo test)\b/.test(input.command)) {
         testCalls.add(event.toolCallId);
       }
-
-      if (/(^|[\/\s])(payments|auth)([\/\s]|$)/
-        .test(input.command)) {
-        state.recordPath(input.command);
-      }
+      for (const path of protectedShellPaths(input.command)) state.recordPath(path);
     }
 
     const current = ALLOWED_MODELS.find(
-      model =>
-        model.provider === ctx.model?.provider &&
-        model.id === ctx.model?.id
+      model => model.provider === ctx.model?.provider && model.id === ctx.model?.id
     );
-
-    const protectedWork = current &&
-      state.snapshot(current).touchedPaths.some(
-        path => /(^|[\/\\\s])(payments|auth)([\/\\\s]|$)/i
-          .test(path)
-      );
-
-    if (protectedWork && current?.tier !== "frontier") {
-      return {
-        block: true,
-        reason: "Protected work requires frontier model",
-      };
+    if (!current || (
+      current.tier !== POLICY.minimumProtectedTier &&
+      state.snapshot(current).touchedPaths.some(isProtectedPath)
+    )) {
+      testCalls.delete(event.toolCallId);
+      trace.write("tool_policy_block", { callId, tool: event.toolName, rule: current ? "P02" : "P01" });
+      return { block: true, reason: "Protected work requires an allowlisted frontier model" };
     }
   });
 
   pi.on("tool_execution_end", event => {
     const isTest = testCalls.delete(event.toolCallId);
 
-    state.recordToolResult(event.isError, isTest);
+    if (mode !== "pinned") state.recordToolResult(event.isError, isTest);
 
     trace.write("tool_outcome", {
       callId,
@@ -322,23 +444,44 @@ export default function (pi: ExtensionAPI) {
     if (event.message.role !== "assistant") return;
 
     const message = event.message;
+    if (deadline?.active) {
+      deadline.check("assistant_completion");
+      retryPending = deadline.active && message.stopReason === "error";
+      if (!retryPending) finishDeadline();
+    }
 
     if (message.stopReason === "error") {
-      state.recordToolResult(true);
+      const recoverableSignal = mode === "routed" && !blocked;
+      if (mode !== "pinned" && !blocked) state.recordToolResult(true);
 
       trace.write("provider_failure", {
         callId,
         model: `${message.provider}/${message.model}`,
-        recoverySignal: "increment_failure_counter",
+        recoverySignal: recoverableSignal ? "increment_failure_counter" : null,
       });
     }
 
     const usage = message.usage;
-
-    const prefix =
-      usage.input + usage.cacheRead + usage.cacheWrite;
-
-    state.recordUsage(prefix, usage.cost.total);
+    const validUsage = usage &&
+      [usage.input, usage.output, usage.cacheRead, usage.cacheWrite].every(
+        value => Number.isSafeInteger(value) && value >= 0
+      ) &&
+      Number.isSafeInteger(usage.input + usage.cacheRead + usage.cacheWrite) &&
+      [usage.cost?.total, usage.cost?.input, usage.cost?.output, usage.cost?.cacheRead, usage.cost?.cacheWrite]
+        .every(value => Number.isFinite(value) && value >= 0) &&
+      Number.isFinite(sessionCost + usage.cost.total);
+    if (!validUsage) {
+      invalidUsage = true;
+      trace.write("invalid_usage", { callId, model: `${message.provider}/${message.model}` });
+      if (mode === "routed" && !blocked) block(ctx, "invalid_usage", "Pi reported invalid usage");
+      return;
+    }
+    const prefix = usage.input + usage.cacheRead + usage.cacheWrite;
+    if (mode !== "pinned" && !blocked && message.stopReason !== "aborted" && message.stopReason !== "error") {
+      state.recordUsage(prefix, usage.cost.total);
+    } else if (mode !== "pinned") {
+      state.recordCost(usage.cost.total);
+    }
 
     sessionCost += usage.cost.total;
     inputTokens += prefix;
@@ -359,13 +502,23 @@ export default function (pi: ExtensionAPI) {
       ) / 1_000_000;
     }
 
+    const providerLatencyMs = providerStartedAt === undefined ? null : now() - providerStartedAt;
     trace.write("usage", {
       callId,
       model: key,
       usage,
-      latencyMs: Date.now() - startedAt,
+      mode,
+      latencyMs: providerLatencyMs,
+      providerLatencyMs,
+      turnElapsedMs: mode === "routed" ? deadline?.elapsedMs ?? null : null,
+      effort: message.thinkingLevel ?? ctx.thinkingLevel ?? null,
       stopReason: message.stopReason,
     });
+  });
+
+  pi.on("agent_settled", () => {
+    finishDeadline();
+    testCalls.clear();
   });
 
   pi.on("session_compact", () => {
@@ -381,7 +534,7 @@ export default function (pi: ExtensionAPI) {
     description: "Start a fresh session from a written subtask specification",
 
     handler: async (args, ctx) => {
-      if (!enabled || blocked) {
+      if (mode !== "routed" || blocked || transitioning) {
         ctx.ui.notify("Routing unavailable", "error");
         return;
       }
@@ -432,15 +585,84 @@ export default function (pi: ExtensionAPI) {
     handler: async (args, ctx) => {
       const command = args.trim();
 
-      if (command === "off") {
-        enabled = false;
-      } else if (command === "on") {
-        enabled = true;
+      if (command === "off" || command === "on") {
+        if (mode === "pinned" || transitioning) {
+          trace.write("mode_change_rejected", { command, mode, reason: mode === "pinned" ? "benchmark_pin" : "transition_pending" });
+          ctx.ui.notify("Routing mode is locked or already changing", "error");
+          return;
+        }
+
+        const requestedMode = command === "off" ? "manual" : "routed";
+        if (requestedMode !== mode) {
+          transitioning = true;
+          let activeRunAbortRequested = false;
+          try {
+            let selection: Selection | undefined;
+            if (requestedMode === "manual") {
+              if (!engineerSelection) rememberSelection(ctx);
+              const saved = engineerSelection;
+              const model = saved && ctx.modelRegistry.find(saved.model.provider, saved.model.id);
+              if (!saved || !model || !ctx.modelRegistry.hasConfiguredAuth(model) ||
+                  (model.reasoning === false && saved.effort !== "off")) {
+                trace.write("mode_change_failed", {
+                  command, mode, reason: "manual_selection_unavailable", activeRunAbortRequested,
+                });
+                ctx.ui.notify("The saved manual model or effort is unavailable. Routing mode is unchanged.", "error");
+                return;
+              }
+              selection = { model, effort: saved.effort };
+            }
+            if (!ctx.isIdle()) {
+              finishDeadline();
+              activeRunAbortRequested = true;
+              ctx.abort();
+            }
+            await ctx.waitForIdle();
+            if (!ctx.isIdle()) {
+              trace.write("mode_change_failed", { command, mode, reason: "session_not_idle", activeRunAbortRequested });
+              ctx.ui.notify("Routing mode could not change while Pi is active", "error");
+              return;
+            }
+            blocked = false;
+            if (selection) {
+              mutatingSelection = true;
+              try {
+                if ((!ctx.model || modelKey(ctx.model) !== modelKey(selection.model)) &&
+                    !await pi.setModel(selection.model)) {
+                  throw new Error("Pi rejected restoration");
+                }
+                if (pi.getThinkingLevel() !== selection.effort) {
+                  pi.setThinkingLevel(selection.effort);
+                  if (pi.getThinkingLevel() !== selection.effort) throw new Error("Restored effort unavailable");
+                }
+              } catch {
+                trace.write("mode_change_failed", {
+                  command, mode, reason: "selection_restoration_failed", activeRunAbortRequested,
+                  model: ctx.model ? modelKey(ctx.model) : null,
+                  effort: ctx.thinkingLevel ?? null,
+                });
+                ctx.ui.notify(activeRunAbortRequested
+                  ? "Active work was interrupted. Routing remains enabled because manual restoration failed."
+                  : "Routing remains enabled because Pi could not restore the manual selection", "error");
+                return;
+              } finally {
+                mutatingSelection = false;
+              }
+            } else if (requestedMode === "routed") {
+              rememberSelection(ctx);
+            }
+            mode = requestedMode;
+          } finally {
+            transitioning = false;
+          }
+        }
       }
 
       trace.write("route_command", {
         command,
         ...receipt(),
+        model: ctx.model ? modelKey(ctx.model) : null,
+        effort: ctx.thinkingLevel ?? null,
       });
 
       ctx.ui.notify(
@@ -451,6 +673,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", () => {
+    finishDeadline();
     trace.write("receipt", receipt());
   });
 }

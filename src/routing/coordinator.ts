@@ -6,13 +6,12 @@ import type {
   PolicyDecision,
 } from "../types.js";
 
-import { modelKey } from "../models.js";
+import { ALLOWED_MODELS, modelKey } from "../models.js";
 import { enforcePolicy } from "../policy/enforce.js";
 import { POLICY } from "../policy/config.js";
 
 import {
   estimateSwitch,
-  estimateCall,
 } from "../economics/estimator.js";
 
 import type {
@@ -20,24 +19,38 @@ import type {
   SwitchEstimate,
 } from "../economics/estimator.js";
 
+export interface DispatchWindow {
+  checkedAtMs: number;
+  deadlineAtMs: number;
+  minimumResponseMs: number;
+  eligibleAtMs: Readonly<Record<string, number>>;
+}
+
 export interface RoutingInput {
   signals: RoutingSignals;
   pricing: Readonly<Record<string, ModelPricing>>;
   newInputTokens: number;
   expectedOutputTokens: number;
+  dispatchWindow(): DispatchWindow;
 }
 
-export interface RoutingDecision {
+interface RoutingDecisionDetails {
   engine: string;
   proposed: EngineRecommendation;
   policy: PolicyDecision;
+  initialPolicy?: PolicyDecision;
   selectedModel: ModelRef;
-  effort: EngineRecommendation["effort"];
+  plannedEffort: EngineRecommendation["effort"] | null;
   economics: SwitchEstimate | null;
   estimatedCallCostUsd: number;
-  action: "stay" | "switch" | "block";
+  dispatch?: DispatchWindow;
   reason: string;
 }
+
+export type RoutingDecision = RoutingDecisionDetails & (
+  | { action: "stay" | "switch" }
+  | { action: "block"; blockCode: "session_budget" | "missing_pricing" | "projected_budget" | "provider_not_ready" }
+);
 
 export class RoutingCoordinator {
   constructor(
@@ -48,107 +61,104 @@ export class RoutingCoordinator {
     input: RoutingInput
   ): Promise<RoutingDecision> {
     const { signals, pricing } = input;
-
-    const proposed =
-      await this.engine.recommend(signals);
-
-    const policy =
-      enforcePolicy(signals, proposed);
-
+    const proposed = await this.engine.recommend(signals);
+    const policy = enforcePolicy(signals, proposed);
     const current = signals.currentModel;
     const candidate = policy.recommendation.model;
-
-    const base = {
-      engine: this.engine.name,
-      proposed,
-      policy,
-      effort: policy.recommendation.effort,
+    const base = { engine: this.engine.name, proposed, policy };
+    const blocked = {
+      ...base, selectedModel: current, plannedEffort: null,
+      economics: null, estimatedCallCostUsd: 0, action: "block" as const,
     };
-
     if (policy.blocked) {
-      return {
-        ...base,
-        selectedModel: current,
-        economics: null,
-        estimatedCallCostUsd: 0,
-        action: "block",
-        reason: policy.reason,
-      };
+      return { ...blocked, blockCode: "session_budget", reason: policy.reason };
     }
 
     const currentPricing = pricing[modelKey(current)];
     const candidatePricing = pricing[modelKey(candidate)];
-
     if (!currentPricing || !candidatePricing) {
-      return {
-        ...base,
-        selectedModel: current,
-        economics: null,
-        estimatedCallCostUsd: 0,
-        action: "block",
-        reason: "Missing model pricing",
-      };
+      return { ...blocked, blockCode: "missing_pricing", reason: "Missing model pricing" };
     }
 
-    const economics = estimateSwitch({
+    const estimate = (otherPricing: ModelPricing) => estimateSwitch({
       currentPricing,
-      candidatePricing,
+      candidatePricing: otherPricing,
       prefixTokens: signals.estimatedPrefixTokens,
       newInputTokens: input.newInputTokens,
       expectedOutputTokens: input.expectedOutputTokens,
-      millisecondsSinceLastCall:
-        signals.millisecondsSinceLastCall,
+      millisecondsSinceLastCall: signals.millisecondsSinceLastCall,
       compactionOccurred: signals.compactionOccurred,
       freshSubtask: signals.freshSubtask,
     });
 
-    const modelChanged =
-      modelKey(current) !== modelKey(candidate);
-
-    const mandatoryEscalation =
-      current.tier === "economy" &&
-      candidate.tier === "frontier";
-
-    const shouldSwitch =
-      modelChanged &&
-      policy.switchAllowed &&
-      (
-        mandatoryEscalation ||
-        economics.preferSwitch
+    let economics = estimate(candidatePricing);
+    const dispatch = input.dispatchWindow();
+    const canDispatch = (model: ModelRef) => {
+      const eligibleAt = dispatch.eligibleAtMs[model.provider];
+      return eligibleAt !== undefined && hasResponseHeadroom(
+        Math.max(dispatch.checkedAtMs, eligibleAt), dispatch.deadlineAtMs, dispatch.minimumResponseMs
       );
+    };
+    const requiredSwitch = policy.requiresModelChange ||
+      (current.tier === "economy" && candidate.tier === "frontier");
+    const preferredSwitch = policy.switchAllowed && (requiredSwitch || economics.preferSwitch);
+    let selectedPolicy = policy;
+    let selectedModel = preferredSwitch && (requiredSwitch || canDispatch(candidate)) ? candidate : current;
+    let reason = requiredSwitch
+      ? "Escalation takes precedence over savings"
+      : preferredSwitch && selectedModel === current
+        ? "Retain current model because the optional switch lacks response headroom"
+        : policy.switchAllowed ? economics.reason : "Retain current model";
 
-    const selectedModel =
-      shouldSwitch ? candidate : current;
+    if (!requiredSwitch && selectedModel === current && !canDispatch(current)) {
+      const alternate = ALLOWED_MODELS.find(model => modelKey(model) !== modelKey(current));
+      const alternatePricing = alternate && pricing[modelKey(alternate)];
+      if (alternate && alternatePricing && canDispatch(alternate)) {
+        const alternatePolicy = enforcePolicy(signals, {
+          ...proposed, model: alternate, effort: "medium",
+          reason: "Current provider lacks response headroom",
+        });
+        if (!alternatePolicy.blocked && modelKey(alternatePolicy.recommendation.model) === modelKey(alternate)) {
+          selectedModel = alternate;
+          selectedPolicy = alternatePolicy;
+          economics = estimate(alternatePricing);
+          reason = "Switch to a policy-compliant provider with response headroom";
+        }
+      }
+    }
 
-    const estimatedCallCostUsd = shouldSwitch
-      ? economics.switch.totalUsd
-      : economics.stay.totalUsd;
+    const switching = modelKey(selectedModel) !== modelKey(current);
+    const estimatedCallCostUsd = switching ? economics.switch.totalUsd : economics.stay.totalUsd;
+    const planned = {
+      ...base,
+      ...(selectedPolicy !== policy ? { initialPolicy: policy } : {}),
+      policy: selectedPolicy,
+      selectedModel, economics, estimatedCallCostUsd, dispatch,
+    };
 
-    if (
-      signals.sessionCostUsd + estimatedCallCostUsd >
-      POLICY.sessionCostCeilingUsd
-    ) {
+    if (signals.sessionCostUsd + estimatedCallCostUsd > POLICY.sessionCostCeilingUsd) {
       return {
-        ...base,
-        selectedModel,
-        economics,
-        estimatedCallCostUsd,
-        action: "block",
+        ...planned, plannedEffort: null, action: "block", blockCode: "projected_budget",
         reason: "Estimated call exceeds session budget",
+      };
+    }
+    if (!canDispatch(selectedModel)) {
+      return {
+        ...planned, plannedEffort: null, action: "block", blockCode: "provider_not_ready",
+        reason: requiredSwitch
+          ? "Required frontier provider lacks response headroom"
+          : "No eligible routing choice has response headroom",
       };
     }
 
     return {
-      ...base,
-      selectedModel,
-      economics,
-      estimatedCallCostUsd,
-      action: shouldSwitch ? "switch" : "stay",
-      reason: mandatoryEscalation && shouldSwitch
-        ? "Escalation takes precedence over savings"
-        : modelChanged
-          ? economics.reason
-          : "Retain current model",
+      ...planned, plannedEffort: modelKey(selectedModel) === modelKey(selectedPolicy.recommendation.model)
+        ? selectedPolicy.recommendation.effort : null,
+      action: switching ? "switch" : "stay", reason,
     };
   }
+}
+
+export function hasResponseHeadroom(dispatchAtMs: number, deadlineAtMs: number, minimumResponseMs: number): boolean {
+  return dispatchAtMs < deadlineAtMs && deadlineAtMs - dispatchAtMs >= minimumResponseMs;
 }

@@ -37,7 +37,10 @@ class RoutedPi(Pi):
         for name in (
             "GEMINI_API_KEY",
             "GROQ_API_KEY",
-            "ROUTER_ENABLED",
+            "ROUTER_MODE",
+            "ROUTER_PIN_MODEL",
+            "ROUTER_PIN_EFFORT",
+            "ROUTER_MIN_RESPONSE_MS",
             "ROUTER_ENGINE",
         ):
             if name in os.environ:

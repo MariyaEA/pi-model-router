@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { RoutingCoordinator } from
   "../../src/routing/coordinator.js";
 
+import { AdaptiveEngine } from "../../src/engines/adaptive-engine.js";
+
 import { RulesEngine } from
   "../../src/engines/rules-engine.js";
 
@@ -49,6 +51,7 @@ const baseline: RoutingInput = {
       cacheTtlMs: 300_000,
     },
   },
+  dispatchWindow: () => ({ checkedAtMs: 0, deadlineAtMs: 15_000, minimumResponseMs: 5000, eligibleAtMs: { google: 0, groq: 0 } }),
   newInputTokens: 0,
   expectedOutputTokens: 0,
 };
@@ -154,4 +157,108 @@ describe("RoutingCoordinator", () => {
 
     expect(result.action).toBe("block");
   });
+
+  it("blocks a readiness fallback when staying would exceed the estimated budget", async () => {
+    const result = await router.decide({
+      ...baseline,
+      signals: { ...baseline.signals, compactionOccurred: true, sessionCostUsd: 1.8 },
+      dispatchWindow: () => ({
+        checkedAtMs: 0, deadlineAtMs: 15_000, minimumResponseMs: 5000, eligibleAtMs: { google: 0, groq: 65_000 },
+      }),
+    });
+    expect(result).toMatchObject({
+      action: "block", blockCode: "projected_budget", selectedModel: FRONTIER_MODEL,
+    });
+  });
+
+  it("allows a policy and budget compliant uneconomical switch when current lacks headroom", async () => {
+    const result = await router.decide({
+      ...baseline,
+      dispatchWindow: () => ({
+        checkedAtMs: 0, deadlineAtMs: 15_000, minimumResponseMs: 5000, eligibleAtMs: { google: 15_000, groq: 0 },
+      }),
+    });
+    expect(result).toMatchObject({
+      action: "switch", selectedModel: ECONOMY_MODEL,
+      economics: { preferSwitch: false },
+      initialPolicy: { recommendation: { model: ECONOMY_MODEL, effort: "low" } },
+      policy: { recommendation: { model: ECONOMY_MODEL, effort: "medium" } },
+      plannedEffort: "medium",
+    });
+  });
+
+
+  it.each([
+    { eligibleAtMs: 10_000, action: "stay" },
+    { eligibleAtMs: 10_001, action: "block" },
+  ])("requires the full response window at the dispatch boundary ($eligibleAtMs ms)", async ({ eligibleAtMs, action }) => {
+    const result = await router.decide({
+      ...baseline,
+      signals: { ...baseline.signals, successfulSteps: 0 },
+      dispatchWindow: () => ({
+        checkedAtMs: 0, deadlineAtMs: 15_000, minimumResponseMs: 5000,
+        eligibleAtMs: { google: eligibleAtMs, groq: 0 },
+      }),
+    });
+    expect(result.action).toBe(action);
+    if (result.action === "block") expect(result.blockCode).toBe("provider_not_ready");
+  });
+
+  it("blocks an exhausted budget before considering a ready latency fallback", async () => {
+    const result = await router.decide({
+      ...baseline,
+      signals: { ...baseline.signals, currentModel: ECONOMY_MODEL, sessionCostUsd: 2 },
+      dispatchWindow: () => { throw new Error("Budget must be checked before readiness"); },
+    });
+    expect(result).toMatchObject({ action: "block", blockCode: "session_budget" });
+  });
+
+  it("blocks a ready headroom fallback when it would exceed the projected budget", async () => {
+    const result = await router.decide({
+      ...baseline,
+      signals: { ...baseline.signals, currentModel: ECONOMY_MODEL, sessionCostUsd: 1.9 },
+      dispatchWindow: () => ({
+        checkedAtMs: 0, deadlineAtMs: 15_000, minimumResponseMs: 5000,
+        eligibleAtMs: { google: 0, groq: 65_000 },
+      }),
+    });
+    expect(result).toMatchObject({
+      action: "block", blockCode: "projected_budget", selectedModel: FRONTIER_MODEL,
+    });
+  });
+
+
+  describe.each([new RulesEngine(), new AdaptiveEngine()])("$name latency fallback policy", engine => {
+    const coordinator = new RoutingCoordinator(engine);
+    const dispatchWindow: RoutingInput["dispatchWindow"] = () => ({
+      checkedAtMs: 0, deadlineAtMs: 15_000, minimumResponseMs: 5000,
+      eligibleAtMs: { google: 10_001, groq: 0 },
+    });
+
+    it("blocks economy fallback for a protected frontier session under P02", async () => {
+      const result = await coordinator.decide({
+        ...baseline,
+        signals: { ...baseline.signals, touchedPaths: ["src/payments/ledger.ts"] },
+        dispatchWindow,
+      });
+      expect(result).toMatchObject({
+        action: "block", blockCode: "provider_not_ready", selectedModel: FRONTIER_MODEL,
+        proposed: { model: ECONOMY_MODEL },
+        policy: { recommendation: { model: FRONTIER_MODEL }, appliedRules: ["P02"] },
+      });
+    });
+
+    it("blocks economy fallback before the P03 stable-progress threshold", async () => {
+      const result = await coordinator.decide({
+        ...baseline,
+        signals: { ...baseline.signals, successfulSteps: 2 },
+        dispatchWindow,
+      });
+      expect(result).toMatchObject({
+        action: "block", blockCode: "provider_not_ready", selectedModel: FRONTIER_MODEL,
+        proposed: { model: FRONTIER_MODEL },
+      });
+    });
+  });
+
 });

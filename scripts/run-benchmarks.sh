@@ -45,6 +45,7 @@ print(json.dumps([
 COMMON=(
     -a benchmarks.harbor_adapter:RoutedPi
     --ak version=1.8.0
+    --ak reasoning_effort=medium
     --mounts "$MOUNTS"
     --artifact /tmp/router-trace.jsonl
     --allow-agent-host generativelanguage.googleapis.com
@@ -53,15 +54,22 @@ COMMON=(
     --skip-credential-checks
 )
 
+select_mode() {
+    if [ "$1" = "Best" ]; then
+        export ROUTER_MODE=routed
+        unset ROUTER_PIN_MODEL ROUTER_PIN_EFFORT
+    else
+        export ROUTER_MODE=pinned
+        export ROUTER_PIN_MODEL="$2"
+        export ROUTER_PIN_EFFORT=medium
+    fi
+}
+
 run_smoke() {
     local config="$1"
     local model="$2"
 
-    if [ "$config" = "Best" ]; then
-        export ROUTER_ENABLED=true
-    else
-        export ROUTER_ENABLED=false
-    fi
+    select_mode "$config" "$model"
 
     harbor run \
         "${COMMON[@]}" \
@@ -76,11 +84,7 @@ run_config() {
     local config="$1"
     local model="$2"
 
-    if [ "$config" = "Best" ]; then
-        export ROUTER_ENABLED=true
-    else
-        export ROUTER_ENABLED=false
-    fi
+    select_mode "$config" "$model"
 
     harbor run \
         "${COMMON[@]}" \

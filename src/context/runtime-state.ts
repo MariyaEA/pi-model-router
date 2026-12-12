@@ -52,18 +52,23 @@ export class RuntimeState {
   ): void {
     if (
       !Number.isFinite(prefixTokens) ||
-      prefixTokens < 0 ||
-      !Number.isFinite(costUsd) ||
-      costUsd < 0
+      prefixTokens < 0
     ) {
       throw new Error("Invalid provider usage");
     }
 
+    this.recordCost(costUsd);
     this.prefixTokens = prefixTokens;
-    this.costUsd += costUsd;
     this.lastCallAt = timestamp;
     this.compacted = false;
     this.freshSubtask = false;
+  }
+
+  recordCost(costUsd: number): void {
+    if (!Number.isFinite(this.costUsd + costUsd) || costUsd < 0) {
+      throw new Error("Invalid provider cost");
+    }
+    this.costUsd += costUsd;
   }
 
   recordCompaction(): void {

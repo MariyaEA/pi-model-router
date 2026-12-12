@@ -18,6 +18,6 @@ export const ALLOWED_MODELS: readonly ModelRef[] =
     ECONOMY_MODEL,
   ]);
 
-export function modelKey(model: ModelRef): string {
+export function modelKey(model: Pick<ModelRef, "provider" | "id">): string {
   return `${model.provider}/${model.id}`;
 }
